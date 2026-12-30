@@ -1,8 +1,11 @@
 #pragma once
 
 #include <stdbool.h>
+#include <pixman.h>
 #include <sys/types.h>
+#include <time.h>
 #include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
 #include <wlr/types/wlr_keyboard.h>
 
 #include "qtfb.h"
@@ -31,8 +34,17 @@ struct rw_server {
 
 	struct qtfb fb;
 	float scale;
-	// The output, in layout coordinates (the framebuffer over the scale)
+	enum wl_output_transform transform; // following AppLoad's rotation
+	// The output, in layout coordinates (the framebuffer, turned, over the
+	// scale)
 	int width, height;
+
+	// Refresh modes: a fixed one, or -1 for auto: fast while updates follow
+	// each other quickly, then the area refreshed fast again, cleanly
+	int refresh_mode;
+	struct timespec last_update, burst_start;
+	pixman_region32_t fast_area;
+	struct wl_event_source *cleanup_timer;
 
 	struct wl_list toplevels;
 
@@ -43,6 +55,11 @@ struct rw_server {
 	// The Type Folio (or any keyboard), read with evdev
 	struct wlr_keyboard keyboard;
 	bool keyboard_ready;
+	// AppLoad's on-screen keyboard, US: the seat's keyboard is the one last
+	// typed on
+	struct wlr_keyboard vkb;
+	bool vkb_shift; // its Shift, held
+	struct wlr_keyboard *active_keyboard;
 	struct wl_list keyboard_devices; // rw_keyboard_device
 	int inotify_fd;
 	struct wl_event_source *inotify_source;
@@ -58,12 +75,14 @@ struct rw_server {
 	struct wl_listener request_set_primary_selection;
 	struct wl_listener keyboard_key;
 	struct wl_listener keyboard_modifiers;
+	struct wl_listener vkb_key;
+	struct wl_listener vkb_modifiers;
 };
 
 // input.c
 void input_init(struct rw_server *server);
 void input_finish(struct rw_server *server);
-// A message from AppLoad: touch, pen
+// A message from AppLoad: touch, pen, its keyboard
 void input_handle_qtfb(struct rw_server *server, const struct qtfb_input_contents *in);
 // The surface under a point in layout coordinates, and the point in its own
 struct wlr_surface *surface_at(struct rw_server *server, double lx, double ly,

@@ -6,7 +6,7 @@ application (GTK, Qt, SDL, anything that speaks Wayland) and shows it on the
 e-ink screen, with AppLoad's title bar still there.
 
 ```
-remarkable-wayland [-s scale] [-v] [--] app [args...]
+remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
 ```
 
 The compositor starts the app, and exits when the app does.
@@ -25,7 +25,14 @@ The compositor starts the app, and exits when the app does.
   button.
 - A Type Folio is read directly from its input device, with the layout it
   reports, as AppLoad does not pass keys on.
+- AppLoad's on-screen keyboard types too, as a US keyboard.
+- The output turns with the screen, when AppLoad says it rotated.
 - `-s` sets the scale (2 by default, 1 to 4).
+- `-r` sets how the screen refreshes: `auto` (the default), or one of
+  AppLoad's modes for everything: `ui`, `content`, `fast`, `animate`,
+  `ufast`. In `auto`, changes are refreshed as the UI is, until they keep
+  coming for a while (scrolling, typing): those are refreshed fast, and once
+  they stop, the area is refreshed again cleanly.
 
 The compositor sets the usual variables to make toolkits use Wayland
 and software rendering (`GDK_BACKEND`, `QT_QPA_PLATFORM`, `SDL_VIDEODRIVER`,
@@ -41,17 +48,16 @@ AppLoad starts it with a `qtfb` entry, in a folder of its own under
 ```json
 {
   "name": "GTK demo",
-  "application": "run.sh",
-  "qtfb": true
+  "application": "/path/to/remarkable-wayland",
+  "args": ["--", "gtk4-demo"],
+  "qtfb": true,
+  "supportsRotation": true,
+  "supportsVirtualKeyboard": true
 }
 ```
 
-`run.sh`:
-
-```sh
-#!/bin/sh
-exec remarkable-wayland -- gtk4-demo
-```
+`supportsRotation` lets AppLoad tell the compositor when the screen turns,
+and `supportsVirtualKeyboard` adds AppLoad's keyboard to the window.
 
 ## Building
 
@@ -66,13 +72,10 @@ ninja -C build
 
 `tools/fake-appload.py` stands in for AppLoad on a PC: it serves a Paper
 Pro framebuffer, logs the refreshed rectangles, saves the screen as an image,
-and sends taps typed on its input.
+and sends the taps, keys and rotations typed on its input.
 
 ## Not yet
 
-- Rotation
-- An on-screen keyboard
-- Choosing the refresh mode per app
 - Pen pressure and tilt (the tablet protocol)
 - Several apps at once
 

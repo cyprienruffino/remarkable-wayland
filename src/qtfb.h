@@ -51,6 +51,18 @@ enum {
 	QTFB_INPUT_PEN_PRESS = 0x20,
 	QTFB_INPUT_PEN_RELEASE = 0x21,
 	QTFB_INPUT_PEN_UPDATE = 0x22,
+	QTFB_INPUT_VKB_PRESS = 0x40, // AppLoad's on-screen keyboard: x is a Qt key
+	QTFB_INPUT_VKB_RELEASE = 0x41,
+};
+
+// AppLoad's rotations: how AppLoad turns the framebuffer to counter
+// xochitl's own rotation. On R90 the screen's top is the framebuffer's left
+// edge, on L90 its right edge.
+enum {
+	QTFB_ROTATION_0 = 0,
+	QTFB_ROTATION_L90 = 1,
+	QTFB_ROTATION_R90 = 2,
+	QTFB_ROTATION_180 = 3,
 };
 
 enum {
@@ -119,6 +131,7 @@ struct qtfb {
 	size_t size;
 	int width, height;
 	int rotation; // AppLoad's, as it last said
+	int refresh_mode; // the mode AppLoad was last asked for, or -1
 };
 
 // Connects to AppLoad (QTFB_KEY in the environment) and maps the
@@ -127,6 +140,9 @@ bool qtfb_open(struct qtfb *fb);
 
 // Tells AppLoad that this rectangle changed
 void qtfb_update(struct qtfb *fb, int x, int y, int w, int h);
+
+// Sets the waveform xochitl refreshes the window with, from the next update
+void qtfb_set_refresh_mode(struct qtfb *fb, int mode);
 
 // Reads one message, without blocking: false when there is none
 bool qtfb_read(struct qtfb *fb, struct qtfb_server_message *msg);

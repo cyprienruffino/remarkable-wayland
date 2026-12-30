@@ -167,6 +167,85 @@ static void push_rect(struct rw_server *server, const uint8_t *data, uint32_t fo
 	band_close(&band, u);
 }
 
+// Refresh modes, in auto: once updates have kept coming for a while
+// (scrolling, typing, animations), they're refreshed fast, and when they
+// stop, what was refreshed fast is refreshed again cleanly, as the UI is. A
+// tap's few frames stay in UI mode.
+
+#define BURST_GAP_MS 250 // updates closer than this are one burst
+#define BURST_FAST_MS 400 // a burst this long is refreshed fast from then on
+#define CLEANUP_MS 600 // the clean refresh, this long after the last update
+
+static long ms_between(const struct timespec *a, const struct timespec *b) {
+	return (b->tv_sec - a->tv_sec) * 1000 + (b->tv_nsec - a->tv_nsec) / 1000000;
+}
+
+static void send_boxes(struct rw_server *server, const struct wlr_box *boxes, int count,
+		const struct wlr_box *all, bool overflow) {
+	if (overflow) {
+		qtfb_update(&server->fb, all->x, all->y, all->width, all->height);
+		return;
+	}
+	for (int i = 0; i < count; i++) {
+		qtfb_update(&server->fb, boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
+	}
+}
+
+static int cleanup_refresh(void *data) {
+	struct rw_server *server = data;
+	int n = 0;
+	const pixman_box32_t *rects = pixman_region32_rectangles(&server->fast_area, &n);
+	if (n == 0) {
+		return 0;
+	}
+	qtfb_set_refresh_mode(&server->fb, QTFB_REFRESH_UI);
+	struct wlr_box boxes[MAX_UPDATES];
+	for (int i = 0; i < n && i < MAX_UPDATES; i++) {
+		boxes[i] = (struct wlr_box){ rects[i].x1, rects[i].y1,
+			rects[i].x2 - rects[i].x1, rects[i].y2 - rects[i].y1 };
+	}
+	const pixman_box32_t *e = pixman_region32_extents(&server->fast_area);
+	struct wlr_box all = { e->x1, e->y1, e->x2 - e->x1, e->y2 - e->y1 };
+	send_boxes(server, boxes, n, &all, n > MAX_UPDATES);
+	pixman_region32_clear(&server->fast_area);
+	return 0;
+}
+
+static void send_updates(struct rw_server *server, const struct updates *u) {
+	if (u->count == 0 && !u->overflow) {
+		return;
+	}
+	if (server->refresh_mode < 0) {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if (server->last_update.tv_sec == 0 ||
+				ms_between(&server->last_update, &now) >= BURST_GAP_MS) {
+			server->burst_start = now;
+		}
+		bool burst = ms_between(&server->burst_start, &now) >= BURST_FAST_MS;
+		server->last_update = now;
+		qtfb_set_refresh_mode(&server->fb, burst ? QTFB_REFRESH_FAST : QTFB_REFRESH_UI);
+		if (burst) {
+			if (u->overflow) {
+				pixman_region32_union_rect(&server->fast_area, &server->fast_area,
+					u->all.x, u->all.y, u->all.width, u->all.height);
+			} else {
+				for (int i = 0; i < u->count; i++) {
+					pixman_region32_union_rect(&server->fast_area, &server->fast_area,
+						u->boxes[i].x, u->boxes[i].y,
+						u->boxes[i].width, u->boxes[i].height);
+				}
+			}
+		}
+		// An area refreshed in UI mode needs no second refresh, but one
+		// refreshed fast before it still does, after this one too
+		if (pixman_region32_not_empty(&server->fast_area)) {
+			wl_event_source_timer_update(server->cleanup_timer, CLEANUP_MS);
+		}
+	}
+	send_boxes(server, u->boxes, u->count, &u->all, u->overflow);
+}
+
 static void push_frame(struct rw_server *server, struct wlr_buffer *buffer,
 		const pixman_region32_t *damage) {
 	void *data;
@@ -197,14 +276,7 @@ static void push_frame(struct rw_server *server, struct wlr_buffer *buffer,
 	}
 	wlr_buffer_end_data_ptr_access(buffer);
 
-	if (u.overflow) {
-		qtfb_update(&server->fb, u.all.x, u.all.y, u.all.width, u.all.height);
-	} else {
-		for (int i = 0; i < u.count; i++) {
-			qtfb_update(&server->fb, u.boxes[i].x, u.boxes[i].y,
-				u.boxes[i].width, u.boxes[i].height);
-		}
-	}
+	send_updates(server, &u);
 }
 
 static void output_frame(struct wl_listener *listener, void *data) {
@@ -237,6 +309,7 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 	wlr_output_state_set_enabled(&state, true);
 	wlr_output_state_set_custom_mode(&state, server->fb.width, server->fb.height, 20000);
 	wlr_output_state_set_scale(&state, server->scale);
+	wlr_output_state_set_transform(&state, server->transform);
 	wlr_output_state_set_render_format(&state, DRM_FORMAT_RGB565);
 	if (!wlr_output_commit_state(output, &state)) {
 		wlr_log(WLR_INFO, "No RGB565 rendering: converting from XRGB8888");
@@ -407,6 +480,63 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 	wl_signal_add(&xdg_popup->events.destroy, &popup->destroy);
 }
 
+// Rotation: the output turns with the screen, and the windows fit it again
+
+// The output's transform for AppLoad's rotation: on R90 the screen's top is
+// the framebuffer's left edge, on L90 its right edge
+static enum wl_output_transform transform_for(int rotation) {
+	switch (rotation) {
+	case QTFB_ROTATION_R90: return WL_OUTPUT_TRANSFORM_90;
+	case QTFB_ROTATION_L90: return WL_OUTPUT_TRANSFORM_270;
+	case QTFB_ROTATION_180: return WL_OUTPUT_TRANSFORM_180;
+	default: return WL_OUTPUT_TRANSFORM_NORMAL;
+	}
+}
+
+static void set_layout_size(struct rw_server *server) {
+	bool turned = server->transform == WL_OUTPUT_TRANSFORM_90 ||
+		server->transform == WL_OUTPUT_TRANSFORM_270;
+	int w = turned ? server->fb.height : server->fb.width;
+	int h = turned ? server->fb.width : server->fb.height;
+	server->width = (int)(w / server->scale);
+	server->height = (int)(h / server->scale);
+}
+
+static void arrange(struct rw_server *server) {
+	wlr_scene_rect_set_size(server->background, server->width, server->height);
+	struct rw_toplevel *toplevel;
+	wl_list_for_each(toplevel, &server->toplevels, link) {
+		struct wlr_xdg_toplevel *xdg = toplevel->xdg_toplevel;
+		struct wlr_box *geo = &xdg->base->geometry;
+		if (is_dialog(xdg)) {
+			int x = (server->width - geo->width) / 2, y = (server->height - geo->height) / 2;
+			wlr_scene_node_set_position(&toplevel->scene_tree->node,
+				(x > 0 ? x : 0) - geo->x, (y > 0 ? y : 0) - geo->y);
+		} else {
+			wlr_xdg_toplevel_set_size(xdg, server->width, server->height);
+		}
+	}
+}
+
+static void set_rotation(struct rw_server *server, int rotation) {
+	server->fb.rotation = rotation;
+	enum wl_output_transform transform = transform_for(rotation);
+	if (transform == server->transform) {
+		return;
+	}
+	server->transform = transform;
+	set_layout_size(server);
+	wlr_log(WLR_INFO, "Rotation %d: %dx%d", rotation, server->width, server->height);
+	if (server->output != NULL) {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_transform(&state, transform);
+		wlr_output_commit_state(server->output, &state);
+		wlr_output_state_finish(&state);
+	}
+	arrange(server);
+}
+
 // Copy and paste, within the app
 
 static void request_set_selection(struct wl_listener *listener, void *data) {
@@ -440,9 +570,7 @@ static int handle_qtfb(int fd, uint32_t mask, void *data) {
 		case QTFB_MESSAGE_DEVICE_STATE_INIT:
 		case QTFB_MESSAGE_DEVICE_STATE_CHANGED:
 			if (msg.device_state.reason == QTFB_STATE_REASON_ROTATION) {
-				server->fb.rotation = msg.device_state.rotation.rotation;
-				wlr_log(WLR_INFO, "AppLoad rotation: %d (not followed yet)",
-					server->fb.rotation);
+				set_rotation(server, msg.device_state.rotation.rotation);
 			}
 			break;
 		default:
@@ -514,17 +642,41 @@ static void ensure_runtime_dir(void) {
 
 static void usage(const char *argv0) {
 	fprintf(stderr,
-		"Usage: %s [-s scale] [-v] [--] app [args...]\n"
+		"Usage: %s [-s scale] [-r refresh] [-v] [--] app [args...]\n"
 		"  A Wayland compositor in an AppLoad window, for the app given, which\n"
-		"  it starts and exits with. -s: the output's scale (default 2).\n", argv0);
+		"  it starts and exits with.\n"
+		"  -s: the output's scale, 1 to 4 (default 2)\n"
+		"  -r: the refresh mode: auto (default), ui, content, fast, animate, ufast\n"
+		"  -v: verbose\n", argv0);
+}
+
+static bool parse_refresh(const char *name, int *mode) {
+	static const struct { const char *name; int mode; } modes[] = {
+		{ "auto", -1 }, { "ui", QTFB_REFRESH_UI }, { "content", QTFB_REFRESH_CONTENT },
+		{ "fast", QTFB_REFRESH_FAST }, { "animate", QTFB_REFRESH_ANIMATE },
+		{ "ufast", QTFB_REFRESH_UFAST },
+	};
+	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+		if (strcmp(name, modes[i].name) == 0) {
+			*mode = modes[i].mode;
+			return true;
+		}
+	}
+	return false;
 }
 
 int main(int argc, char *argv[]) {
-	struct rw_server server = { .scale = 2, .inotify_fd = -1 };
+	struct rw_server server = { .scale = 2, .inotify_fd = -1, .refresh_mode = -1 };
 	bool verbose = false;
 	int c;
-	while ((c = getopt(argc, argv, "+s:vh")) != -1) {
+	while ((c = getopt(argc, argv, "+s:r:vh")) != -1) {
 		switch (c) {
+		case 'r':
+			if (!parse_refresh(optarg, &server.refresh_mode)) {
+				usage(argv[0]);
+				return 1;
+			}
+			break;
 		case 's':
 			server.scale = strtof(optarg, NULL);
 			if (server.scale < 1 || server.scale > 4) {
@@ -549,8 +701,12 @@ int main(int argc, char *argv[]) {
 	if (!qtfb_open(&server.fb)) {
 		return 1;
 	}
-	server.width = (int)(server.fb.width / server.scale);
-	server.height = (int)(server.fb.height / server.scale);
+	server.transform = transform_for(server.fb.rotation);
+	set_layout_size(&server);
+	pixman_region32_init(&server.fast_area);
+	if (server.refresh_mode >= 0) {
+		qtfb_set_refresh_mode(&server.fb, server.refresh_mode);
+	}
 
 	ensure_runtime_dir();
 	server.display = wl_display_create();
@@ -614,6 +770,7 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
+	server.cleanup_timer = wl_event_loop_add_timer(server.loop, cleanup_refresh, &server);
 	struct wl_event_source *qtfb_source = wl_event_loop_add_fd(server.loop, server.fb.fd,
 		WL_EVENT_READABLE, handle_qtfb, &server);
 	struct wl_event_source *sigchld = wl_event_loop_add_signal(server.loop, SIGCHLD,
@@ -633,8 +790,8 @@ int main(int argc, char *argv[]) {
 	set_default_env("MOZ_ENABLE_WAYLAND", "1");
 	set_default_env("LIBGL_ALWAYS_SOFTWARE", "1");
 	server.child = spawn(argv + optind);
-	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.2g): %s", socket,
-		server.width, server.height, server.scale, argv[optind]);
+	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.2g, rotation %d): %s",
+		socket, server.width, server.height, server.scale, server.fb.rotation, argv[optind]);
 
 	wl_display_run(server.display);
 
@@ -642,6 +799,7 @@ int main(int argc, char *argv[]) {
 		kill(-server.child, SIGTERM);
 	}
 	wl_event_source_remove(qtfb_source);
+	wl_event_source_remove(server.cleanup_timer);
 	wl_event_source_remove(sigchld);
 	wl_event_source_remove(sigterm);
 	wl_event_source_remove(sigint);
@@ -662,5 +820,6 @@ int main(int argc, char *argv[]) {
 	wlr_backend_destroy(server.backend);
 	wl_display_destroy(server.display);
 	qtfb_close(&server.fb);
+	pixman_region32_fini(&server.fast_area);
 	return server.exit_code;
 }

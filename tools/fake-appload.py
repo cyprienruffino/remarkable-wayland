@@ -4,7 +4,9 @@
 Listens on /tmp/qtfb.sock as AppLoad does, gives the client a Paper Pro
 framebuffer (RGB565, 1620x2160), and logs the rectangles it sends. On
 SIGUSR1, and on exit, saves the framebuffer as a PPM image. Lines on stdin
-send input: "touch X Y", "pen X Y" (a tap), "drag X1 Y1 X2 Y2" (pen).
+send input: "touch X Y", "pen X Y" (a tap), "drag X1 Y1 X2 Y2" (pen),
+"key Q" (AppLoad's on-screen keyboard: a Qt key, as a number or a
+character), "rotate R" (0, L90 1, R90 2, 180 3), "save".
 
     python3 tools/fake-appload.py out.ppm &
     QTFB_KEY=1 remarkable-wayland -- gtk4-widget-factory
@@ -86,6 +88,13 @@ try:
                     send_input(0x22, 0, x1 + (x2 - x1) * i // 10, y1 + (y2 - y1) * i // 10, 2000)
                     time.sleep(0.03)
                 send_input(0x21, 0, x2, y2)
+            elif words[0] == "key":
+                k = words[1]
+                code = int(k, 0) if k[0].isdigit() and len(k) > 1 else ord(k)
+                send_input(0x40, 0, code, 0)
+                send_input(0x41, 0, code, 0)
+            elif words[0] == "rotate":
+                conn.send(struct.pack("<B7xii16x", 7, 0, int(words[1])))
             elif words[0] == "save":
                 save()
             continue
@@ -102,6 +111,9 @@ try:
             updates += 1
             pixels += w * h
             print(f"update {x},{y} {w}x{h}", flush=True)
+        elif kind == 5:
+            mode = struct.unpack("<i", msg[4:8])[0]
+            print(f"refresh mode {mode}", flush=True)
         elif kind == 3:
             print("client terminated", flush=True)
             break

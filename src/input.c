@@ -1,5 +1,5 @@
-// Input: touch and the pen from AppLoad; keyboards (the Type Folio) from
-// evdev, as AppLoad doesn't pass the folio's keys on.
+// Input: touch, the pen and the on-screen keyboard from AppLoad; keyboards
+// (the Type Folio) from evdev, as AppLoad doesn't pass the folio's keys on.
 //
 // Touch is Wayland touch. The pen is a mouse: its tip is the left button,
 // so dragging it selects text. AppLoad sends the pen only while it touches
@@ -55,7 +55,7 @@ void focus_surface(struct rw_server *server, struct wlr_surface *surface) {
 	if (surface == NULL || !server->keyboard_ready) {
 		return;
 	}
-	struct wlr_keyboard *kb = &server->keyboard;
+	struct wlr_keyboard *kb = server->active_keyboard;
 	wlr_seat_set_keyboard(server->seat, kb);
 	wlr_seat_keyboard_notify_enter(server->seat, surface, kb->keycodes,
 		kb->num_keycodes, &kb->modifiers);
@@ -157,9 +157,40 @@ static void handle_pen(struct rw_server *server, const struct qtfb_input_content
 	wlr_seat_pointer_notify_frame(seat);
 }
 
+// AppLoad's coordinates are the framebuffer's pixels; the layout's are
+// turned with the screen
+static void to_layout(struct rw_server *server, int x, int y, double *lx, double *ly) {
+	int w = server->fb.width, h = server->fb.height;
+	double tx = x, ty = y;
+	switch (server->fb.rotation) {
+	case QTFB_ROTATION_R90: // the screen's top is the framebuffer's left edge
+		tx = h - y;
+		ty = x;
+		break;
+	case QTFB_ROTATION_L90: // its right edge
+		tx = y;
+		ty = w - x;
+		break;
+	case QTFB_ROTATION_180:
+		tx = w - x;
+		ty = h - y;
+		break;
+	default:
+		break;
+	}
+	*lx = tx / server->scale;
+	*ly = ty / server->scale;
+}
+
+static void handle_vkb(struct rw_server *server, const struct qtfb_input_contents *in);
+
 void input_handle_qtfb(struct rw_server *server, const struct qtfb_input_contents *in) {
-	// AppLoad's coordinates are the framebuffer's pixels
-	double lx = in->x / server->scale, ly = in->y / server->scale;
+	if (in->input_type == QTFB_INPUT_VKB_PRESS || in->input_type == QTFB_INPUT_VKB_RELEASE) {
+		handle_vkb(server, in);
+		return;
+	}
+	double lx, ly;
+	to_layout(server, in->x, in->y, &lx, &ly);
 	switch (in->input_type) {
 	case QTFB_INPUT_TOUCH_PRESS:
 	case QTFB_INPUT_TOUCH_UPDATE:
@@ -178,25 +209,179 @@ void input_handle_qtfb(struct rw_server *server, const struct qtfb_input_content
 
 // Keyboards
 
+// A keyboard always: AppLoad's on-screen one may show up any time
 static void update_capabilities(struct rw_server *server) {
-	uint32_t caps = WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_TOUCH;
-	if (!wl_list_empty(&server->keyboard_devices)) {
-		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
+	wlr_seat_set_capabilities(server->seat, WL_SEAT_CAPABILITY_POINTER |
+		WL_SEAT_CAPABILITY_TOUCH | WL_SEAT_CAPABILITY_KEYBOARD);
+}
+
+// The seat's keyboard becomes the one typed on: the focused window gets its
+// keymap
+static void use_keyboard(struct rw_server *server, struct wlr_keyboard *kb) {
+	if (server->active_keyboard == kb) {
+		return;
 	}
-	wlr_seat_set_capabilities(server->seat, caps);
+	server->active_keyboard = kb;
+	wlr_seat_set_keyboard(server->seat, kb);
 }
 
 static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct rw_server *server = wl_container_of(listener, server, keyboard_key);
 	struct wlr_keyboard_key_event *event = data;
-	wlr_seat_set_keyboard(server->seat, &server->keyboard);
+	use_keyboard(server, &server->keyboard);
 	wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
 }
 
 static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) {
 	struct rw_server *server = wl_container_of(listener, server, keyboard_modifiers);
-	wlr_seat_set_keyboard(server->seat, &server->keyboard);
+	use_keyboard(server, &server->keyboard);
 	wlr_seat_keyboard_notify_modifiers(server->seat, &server->keyboard.modifiers);
+}
+
+static void vkb_handle_key(struct wl_listener *listener, void *data) {
+	struct rw_server *server = wl_container_of(listener, server, vkb_key);
+	struct wlr_keyboard_key_event *event = data;
+	use_keyboard(server, &server->vkb);
+	wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
+}
+
+static void vkb_handle_modifiers(struct wl_listener *listener, void *data) {
+	struct rw_server *server = wl_container_of(listener, server, vkb_modifiers);
+	use_keyboard(server, &server->vkb);
+	wlr_seat_keyboard_notify_modifiers(server->seat, &server->vkb.modifiers);
+}
+
+// AppLoad's on-screen keyboard sends Qt keys: the characters its keys show,
+// in ASCII (letters in upper case), and Qt's codes for the others. They
+// become a US keyboard's keys, with Shift pressed or released around them
+// as the character needs.
+
+struct vkb_key {
+	uint16_t code;
+	bool shift;
+};
+
+static struct vkb_key vkb_ascii(int c) {
+	static const uint16_t letters[26] = {
+		KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K,
+		KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V,
+		KEY_W, KEY_X, KEY_Y, KEY_Z,
+	};
+	static const uint16_t digits[10] = {
+		KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+	};
+	if (c >= 'A' && c <= 'Z') {
+		return (struct vkb_key){ letters[c - 'A'], false }; // Shift as it is
+	}
+	if (c >= 'a' && c <= 'z') {
+		return (struct vkb_key){ letters[c - 'a'], false };
+	}
+	if (c >= '0' && c <= '9') {
+		return (struct vkb_key){ digits[c - '0'], false };
+	}
+	switch (c) {
+	case ' ': return (struct vkb_key){ KEY_SPACE, false };
+	case '!': return (struct vkb_key){ KEY_1, true };
+	case '@': return (struct vkb_key){ KEY_2, true };
+	case '#': return (struct vkb_key){ KEY_3, true };
+	case '$': return (struct vkb_key){ KEY_4, true };
+	case '%': return (struct vkb_key){ KEY_5, true };
+	case '^': return (struct vkb_key){ KEY_6, true };
+	case '&': return (struct vkb_key){ KEY_7, true };
+	case '*': return (struct vkb_key){ KEY_8, true };
+	case '(': return (struct vkb_key){ KEY_9, true };
+	case ')': return (struct vkb_key){ KEY_0, true };
+	case '-': return (struct vkb_key){ KEY_MINUS, false };
+	case '_': return (struct vkb_key){ KEY_MINUS, true };
+	case '=': return (struct vkb_key){ KEY_EQUAL, false };
+	case '+': return (struct vkb_key){ KEY_EQUAL, true };
+	case '[': return (struct vkb_key){ KEY_LEFTBRACE, false };
+	case '{': return (struct vkb_key){ KEY_LEFTBRACE, true };
+	case ']': return (struct vkb_key){ KEY_RIGHTBRACE, false };
+	case '}': return (struct vkb_key){ KEY_RIGHTBRACE, true };
+	case '\\': return (struct vkb_key){ KEY_BACKSLASH, false };
+	case '|': return (struct vkb_key){ KEY_BACKSLASH, true };
+	case ';': return (struct vkb_key){ KEY_SEMICOLON, false };
+	case ':': return (struct vkb_key){ KEY_SEMICOLON, true };
+	case '\'': return (struct vkb_key){ KEY_APOSTROPHE, false };
+	case '"': return (struct vkb_key){ KEY_APOSTROPHE, true };
+	case '`': return (struct vkb_key){ KEY_GRAVE, false };
+	case '~': return (struct vkb_key){ KEY_GRAVE, true };
+	case ',': return (struct vkb_key){ KEY_COMMA, false };
+	case '<': return (struct vkb_key){ KEY_COMMA, true };
+	case '.': return (struct vkb_key){ KEY_DOT, false };
+	case '>': return (struct vkb_key){ KEY_DOT, true };
+	case '/': return (struct vkb_key){ KEY_SLASH, false };
+	case '?': return (struct vkb_key){ KEY_SLASH, true };
+	default: return (struct vkb_key){ 0, false };
+	}
+}
+
+// Qt's codes for the keys that aren't characters
+static uint16_t vkb_special(int key) {
+	switch (key) {
+	case 0x01000000: return KEY_ESC;
+	case 0x01000001: return KEY_TAB;
+	case 0x01000003: return KEY_BACKSPACE;
+	case 0x01000004: return KEY_ENTER; // Return
+	case 0x01000005: return KEY_KPENTER;
+	case 0x01000006: return KEY_INSERT;
+	case 0x01000007: return KEY_DELETE;
+	case 0x01000010: return KEY_HOME;
+	case 0x01000011: return KEY_END;
+	case 0x01000012: return KEY_LEFT;
+	case 0x01000013: return KEY_UP;
+	case 0x01000014: return KEY_RIGHT;
+	case 0x01000015: return KEY_DOWN;
+	case 0x01000016: return KEY_PAGEUP;
+	case 0x01000017: return KEY_PAGEDOWN;
+	case 0x01000020: return KEY_LEFTSHIFT;
+	case 0x01000021: return KEY_LEFTCTRL;
+	case 0x01000022: return KEY_LEFTMETA;
+	case 0x01000023: return KEY_LEFTALT;
+	default: return 0;
+	}
+}
+
+static void vkb_send(struct rw_server *server, uint32_t code, bool pressed) {
+	struct wlr_keyboard_key_event key = {
+		.time_msec = now_msec(),
+		.keycode = code,
+		.update_state = true,
+		.state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED,
+	};
+	wlr_keyboard_notify_key(&server->vkb, &key);
+}
+
+static void handle_vkb(struct rw_server *server, const struct qtfb_input_contents *in) {
+	bool pressed = in->input_type == QTFB_INPUT_VKB_PRESS;
+	uint16_t special = vkb_special(in->x);
+	if (special != 0) {
+		if (special == KEY_LEFTSHIFT) {
+			server->vkb_shift = pressed;
+		}
+		vkb_send(server, special, pressed);
+		return;
+	}
+	struct vkb_key key = vkb_ascii(in->x & 0xff);
+	if (key.code == 0) {
+		wlr_log(WLR_DEBUG, "On-screen keyboard: no key for Qt key 0x%x", in->x);
+		return;
+	}
+	if (!pressed) {
+		vkb_send(server, key.code, false);
+		return;
+	}
+	// Letters take Shift as it is; other characters as they need it
+	bool letter = (in->x >= 'A' && in->x <= 'Z') || (in->x >= 'a' && in->x <= 'z');
+	bool flip = !letter && key.shift != server->vkb_shift;
+	if (flip) {
+		vkb_send(server, KEY_LEFTSHIFT, key.shift);
+	}
+	vkb_send(server, key.code, true);
+	if (flip) {
+		vkb_send(server, KEY_LEFTSHIFT, server->vkb_shift);
+	}
 }
 
 // xkeyboard-config names layouts by country, but for a few
@@ -410,6 +595,24 @@ void input_init(struct rw_server *server) {
 	wl_signal_add(&server->keyboard.events.key, &server->keyboard_key);
 	server->keyboard_modifiers.notify = keyboard_handle_modifiers;
 	wl_signal_add(&server->keyboard.events.modifiers, &server->keyboard_modifiers);
+	server->active_keyboard = &server->keyboard;
+
+	static const struct wlr_keyboard_impl vkb_impl = { .name = "remarkable-wayland-vkb" };
+	wlr_keyboard_init(&server->vkb, &vkb_impl, "on-screen keyboard");
+	wlr_keyboard_set_repeat_info(&server->vkb, 25, 600);
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_rule_names us = { .layout = "us" };
+	struct xkb_keymap *keymap = xkb_keymap_new_from_names(context, &us,
+		XKB_KEYMAP_COMPILE_NO_FLAGS);
+	if (keymap != NULL) {
+		wlr_keyboard_set_keymap(&server->vkb, keymap);
+		xkb_keymap_unref(keymap);
+	}
+	xkb_context_unref(context);
+	server->vkb_key.notify = vkb_handle_key;
+	wl_signal_add(&server->vkb.events.key, &server->vkb_key);
+	server->vkb_modifiers.notify = vkb_handle_modifiers;
+	wl_signal_add(&server->vkb.events.modifiers, &server->vkb_modifiers);
 	server->keyboard_ready = true;
 
 	server->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -438,5 +641,8 @@ void input_finish(struct rw_server *server) {
 	}
 	wl_list_remove(&server->keyboard_key.link);
 	wl_list_remove(&server->keyboard_modifiers.link);
+	wl_list_remove(&server->vkb_key.link);
+	wl_list_remove(&server->vkb_modifiers.link);
+	wlr_keyboard_finish(&server->vkb);
 	wlr_keyboard_finish(&server->keyboard);
 }

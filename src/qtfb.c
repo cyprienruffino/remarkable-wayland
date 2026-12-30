@@ -31,7 +31,8 @@ static bool is_move(void) {
 }
 
 bool qtfb_open(struct qtfb *fb) {
-	*fb = (struct qtfb){ .fd = -1 };
+	// AppLoad starts in its default mode (UI) without saying so
+	*fb = (struct qtfb){ .fd = -1, .refresh_mode = QTFB_REFRESH_UI };
 	const char *key = getenv("QTFB_KEY");
 	if (key == NULL) {
 		wlr_log(WLR_ERROR, "QTFB_KEY isn't set: start remarkable-wayland from AppLoad");
@@ -120,6 +121,19 @@ void qtfb_update(struct qtfb *fb, int x, int y, int w, int h) {
 	if (send(fb->fd, &msg, sizeof(msg), MSG_NOSIGNAL) < 0 && errno != EAGAIN) {
 		wlr_log_errno(WLR_ERROR, "qtfb: update");
 	}
+}
+
+void qtfb_set_refresh_mode(struct qtfb *fb, int mode) {
+	if (mode == fb->refresh_mode) {
+		return;
+	}
+	struct qtfb_client_message msg = { .type = QTFB_MESSAGE_SET_REFRESH_MODE };
+	msg.refresh_mode = mode;
+	if (send(fb->fd, &msg, sizeof(msg), MSG_NOSIGNAL) < 0 && errno != EAGAIN) {
+		wlr_log_errno(WLR_ERROR, "qtfb: refresh mode");
+		return;
+	}
+	fb->refresh_mode = mode;
 }
 
 bool qtfb_read(struct qtfb *fb, struct qtfb_server_message *msg) {
