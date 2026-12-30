@@ -660,6 +660,30 @@ static void set_default_env(const char *name, const char *value) {
 	}
 }
 
+static void unset_if(const char *name, const char *value) {
+	const char *current = getenv(name);
+	if (current != NULL && strcmp(current, value) == 0) {
+		unsetenv(name);
+	}
+}
+
+// AppLoad passes xochitl's environment on: its Qt settings (its own
+// platform and input method, which the app's Qt doesn't have) and
+// systemd's for xochitl. Values set otherwise (the app's AppLoad entry)
+// stay.
+static void clean_xochitl_env(void) {
+	unset_if("QT_QPA_PLATFORM", "epaper");
+	unset_if("QT_IM_MODULES", "xochitl");
+	unset_if("QT_IM_MODULE", "xochitl");
+	unset_if("QT_QPA_FONTDIR", "/usr/share/fonts/ttf/");
+	unset_if("QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS", "");
+	const char *systemd[] = { "NOTIFY_SOCKET", "WATCHDOG_PID", "WATCHDOG_USEC",
+		"INVOCATION_ID", "SYSTEMD_EXEC_PID", "XOVI_ROOT" };
+	for (size_t i = 0; i < sizeof(systemd) / sizeof(systemd[0]); i++) {
+		unsetenv(systemd[i]);
+	}
+}
+
 static pid_t spawn(char **argv) {
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -837,6 +861,7 @@ int main(int argc, char *argv[]) {
 		handle_sigterm, &server);
 
 	// The app's environment: Wayland, and toolkits drawing without OpenGL
+	clean_xochitl_env();
 	setenv("WAYLAND_DISPLAY", socket, 1);
 	unsetenv("DISPLAY");
 	set_default_env("GDK_BACKEND", "wayland");

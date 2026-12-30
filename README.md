@@ -37,7 +37,8 @@ The compositor starts the app, and exits when the app does.
 
 The compositor sets the usual variables to make toolkits use Wayland
 and software rendering (`GDK_BACKEND`, `QT_QPA_PLATFORM`, `SDL_VIDEODRIVER`,
-`GSK_RENDERER=cairo`, ...), unless they are already set.
+`GSK_RENDERER=cairo`, ...), unless they are already set, and removes
+xochitl's own Qt settings, which AppLoad passes on.
 
 ## AppLoad entry
 
