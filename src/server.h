@@ -71,6 +71,7 @@ struct rw_server {
 	struct wl_listener output_frame;
 	struct wl_listener new_xdg_toplevel;
 	struct wl_listener new_xdg_popup;
+	struct wl_listener new_decoration;
 	struct wl_listener request_set_selection;
 	struct wl_listener request_set_primary_selection;
 	struct wl_listener keyboard_key;

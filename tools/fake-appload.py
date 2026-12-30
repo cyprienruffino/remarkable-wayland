@@ -68,7 +68,8 @@ try:
     while True:
         r, _, _ = select.select([conn, sys.stdin], [], [])
         if sys.stdin in r:
-            words = sys.stdin.readline().split()
+            line = sys.stdin.readline().rstrip("\n")
+            words = line.split()
             if not words:
                 continue
             if words[0] == "touch":
@@ -89,7 +90,7 @@ try:
                     time.sleep(0.03)
                 send_input(0x21, 0, x2, y2)
             elif words[0] == "key":
-                k = words[1]
+                k = line[4:] or " "
                 code = int(k, 0) if k[0].isdigit() and len(k) > 1 else ord(k)
                 send_input(0x40, 0, code, 0)
                 send_input(0x41, 0, code, 0)

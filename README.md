@@ -20,7 +20,8 @@ The compositor starts the app, and exits when the app does.
   refresh, so a blinking cursor refreshes a cursor, even when the app redraws
   its whole window.
 - The app is maximised. Its dialogs are centred above it and its menus
-  stay on screen.
+  stay on screen. Apps are told the compositor draws their decorations,
+  which it doesn't: AppLoad's title bar is the window's.
 - Touch becomes Wayland touch. The pen acts as a mouse: the tip is the left
   button.
 - A Type Folio is read directly from its input device, with the layout it
@@ -59,11 +60,31 @@ AppLoad starts it with a `qtfb` entry, in a folder of its own under
 `supportsRotation` lets AppLoad tell the compositor when the screen turns,
 and `supportsVirtualKeyboard` adds AppLoad's keyboard to the window.
 
+## With reNix
+
+The flake's home-manager module makes AppLoad apps of GUI apps, alongside
+[reNix](https://github.com/cyprienruffino/reNix)'s modules
+(`remarkable-wayland.homeModules.default`):
+
+```nix
+programs.remarkable-wayland = {
+  enable = true;
+  apps.featherpad = {
+    name = "FeatherPad";
+    command = [ "${pkgs.featherpad}/bin/featherpad" ];
+  };
+};
+```
+
+Each app takes `name`, `command`, and optionally `icon` (a PNG), `scale`,
+`refresh`, `rotation` (true), `keyboard` (AppLoad's, true) and
+`environment`.
+
 ## Building
 
-With Nix, `package.nix` builds it with `callPackage`. It needs wlroots 0.19,
-wayland, wayland-protocols, xkbcommon, pixman and libdrm (headers only).
-Otherwise:
+With Nix, `nix build` here, or `package.nix` with `callPackage`. It needs
+wlroots 0.19, wayland, wayland-protocols, xkbcommon, pixman and libdrm
+(headers only). Otherwise:
 
 ```
 meson setup build

@@ -37,6 +37,7 @@
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
@@ -537,6 +538,56 @@ static void set_rotation(struct rw_server *server, int rotation) {
 	arrange(server);
 }
 
+// Decorations: none, but apps that would draw their own (Qt's) are told
+// the compositor does; AppLoad's title bar is the window's
+
+struct rw_decoration {
+	struct wlr_xdg_toplevel_decoration_v1 *decoration;
+	struct wl_listener request_mode;
+	struct wl_listener commit;
+	struct wl_listener destroy;
+};
+
+static void decoration_set_mode(struct rw_decoration *d) {
+	if (d->decoration->toplevel->base->initialized) {
+		wlr_xdg_toplevel_decoration_v1_set_mode(d->decoration,
+			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	}
+}
+
+static void decoration_request_mode(struct wl_listener *listener, void *data) {
+	struct rw_decoration *d = wl_container_of(listener, d, request_mode);
+	decoration_set_mode(d);
+}
+
+static void decoration_commit(struct wl_listener *listener, void *data) {
+	struct rw_decoration *d = wl_container_of(listener, d, commit);
+	if (d->decoration->toplevel->base->initial_commit) {
+		decoration_set_mode(d);
+	}
+}
+
+static void decoration_destroy(struct wl_listener *listener, void *data) {
+	struct rw_decoration *d = wl_container_of(listener, d, destroy);
+	wl_list_remove(&d->request_mode.link);
+	wl_list_remove(&d->commit.link);
+	wl_list_remove(&d->destroy.link);
+	free(d);
+}
+
+static void server_new_decoration(struct wl_listener *listener, void *data) {
+	struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+	struct rw_decoration *d = calloc(1, sizeof(*d));
+	d->decoration = decoration;
+	d->request_mode.notify = decoration_request_mode;
+	wl_signal_add(&decoration->events.request_mode, &d->request_mode);
+	d->commit.notify = decoration_commit;
+	wl_signal_add(&decoration->toplevel->base->surface->events.commit, &d->commit);
+	d->destroy.notify = decoration_destroy;
+	wl_signal_add(&decoration->events.destroy, &d->destroy);
+	decoration_set_mode(d);
+}
+
 // Copy and paste, within the app
 
 static void request_set_selection(struct wl_listener *listener, void *data) {
@@ -752,6 +803,11 @@ int main(int argc, char *argv[]) {
 	server.new_xdg_popup.notify = server_new_xdg_popup;
 	wl_signal_add(&server.xdg_shell->events.new_popup, &server.new_xdg_popup);
 
+	struct wlr_xdg_decoration_manager_v1 *decorations =
+		wlr_xdg_decoration_manager_v1_create(server.display);
+	server.new_decoration.notify = server_new_decoration;
+	wl_signal_add(&decorations->events.new_toplevel_decoration, &server.new_decoration);
+
 	server.seat = wlr_seat_create(server.display, "seat0");
 	server.request_set_selection.notify = request_set_selection;
 	wl_signal_add(&server.seat->events.request_set_selection, &server.request_set_selection);
@@ -811,6 +867,7 @@ int main(int argc, char *argv[]) {
 	}
 	wl_list_remove(&server.new_xdg_toplevel.link);
 	wl_list_remove(&server.new_xdg_popup.link);
+	wl_list_remove(&server.new_decoration.link);
 	wl_list_remove(&server.request_set_selection.link);
 	wl_list_remove(&server.request_set_primary_selection.link);
 	input_finish(&server);

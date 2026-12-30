@@ -21,19 +21,26 @@ pixman = dependency('pixman-1')
 libdrm = dependency('libdrm').partial_dependency(compile_args: true, includes: true)
 rt = meson.get_compiler('c').find_library('rt', required: false)
 
-# wlroots' headers include xdg-shell's server header, which the
+# wlroots' headers include the protocols' server headers, which the
 # compositor generates from wayland-protocols
 wayland_scanner = find_program('wayland-scanner', native: true)
-xdg_shell_header = custom_target(
-	'xdg-shell-protocol.h',
-	input: wayland_protocols.get_variable('pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml',
-	output: 'xdg-shell-protocol.h',
-	command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
-)
+protocols_dir = wayland_protocols.get_variable('pkgdatadir')
+protocol_headers = []
+foreach p : [
+	['xdg-shell', 'stable/xdg-shell/xdg-shell.xml'],
+	['xdg-decoration-unstable-v1', 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml'],
+]
+	protocol_headers += custom_target(
+		p[0] + '-protocol.h',
+		input: protocols_dir / p[1],
+		output: p[0] + '-protocol.h',
+		command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+	)
+endforeach
 
 executable(
 	'remarkable-wayland',
-	['src/main.c', 'src/input.c', 'src/qtfb.c', xdg_shell_header],
+	['src/main.c', 'src/input.c', 'src/qtfb.c', protocol_headers],
 	dependencies: [wlroots, wayland_server, xkbcommon, pixman, libdrm, rt],
 	install: true,
 )
