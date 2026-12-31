@@ -1,0 +1,57 @@
+# Developing remarkable-wayland
+
+## How it works
+
+- wlroots composites the app's windows in software (pixman) on a headless
+  output the size of the screen. There is no GPU on these tablets to use.
+- Each frame is compared with what is already on screen. Only the
+  rectangles that changed are copied into AppLoad's framebuffer and sent for a
+  refresh, so a blinking cursor refreshes a cursor, even when the app redraws
+  its whole window.
+- The app is maximised. Its dialogs are centred above it and its menus
+  stay on screen. Apps are told the compositor draws their decorations,
+  which it doesn't: AppLoad's title bar is the window's.
+- Touch becomes Wayland touch. The pen acts as a mouse: the tip is the left
+  button.
+- A Type Folio is read directly from its input device, with the layout it
+  reports, as AppLoad does not pass keys on.
+- AppLoad's on-screen keyboard types too, as a US keyboard.
+- The output turns with the screen, when AppLoad says it rotated.
+- `-s` sets the scale (2 by default, 1 to 4).
+- `-r` sets how the screen refreshes: `auto` (the default), or one of
+  AppLoad's modes for everything: `ui`, `content`, `fast`, `animate`,
+  `ufast`. In `auto`, changes are refreshed as the UI is, until they keep
+  coming for a while (scrolling, typing): those are refreshed fast, and once
+  they stop, the area is refreshed again cleanly.
+
+The compositor sets the usual variables to make toolkits use Wayland
+and software rendering (`GDK_BACKEND`, `QT_QPA_PLATFORM`, `SDL_VIDEODRIVER`,
+`GSK_RENDERER=cairo`, ...), unless they are already set, and removes
+xochitl's own Qt settings, which AppLoad passes on.
+
+## Building
+
+With Nix, `nix build` here, or `package.nix` with `callPackage`
+(`launcher/package.nix` for the launcher). The compositor needs wlroots
+0.19, wayland, wayland-protocols, xkbcommon, pixman and libdrm (headers
+only), the launcher GTK 4. Otherwise, in each folder:
+
+```
+meson setup build
+ninja -C build
+```
+
+`tools/fake-appload.py` stands in for AppLoad on a PC: it serves a Paper
+Pro framebuffer, logs the refreshed rectangles, saves the screen as an image,
+and sends the taps, keys and rotations typed on its input.
+
+
+## Serving a socket
+
+```
+remarkable-wayland [-s scale] [-r refresh] [-v] -L fd
+```
+
+With `-L`, the compositor serves the clients of a listening socket it was
+given instead of starting an app, and exits once the last one is gone.
+reTerm uses it to run the GUI apps started in its shell.
