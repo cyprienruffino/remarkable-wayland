@@ -1,5 +1,16 @@
 # Developing remarkable-wayland
 
+## Options
+
+```
+remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
+```
+
+- `-s`: the scale, 2 by default (1 to 4).
+- `-r`: how the screen refreshes: `auto` (the default), or one of AppLoad's
+  modes for everything: `ui`, `content`, `fast`, `animate`, `ufast`.
+- `-v`: verbose logs.
+
 ## How it works
 
 - wlroots composites the app's windows in software (pixman) on a headless

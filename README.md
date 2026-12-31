@@ -4,6 +4,11 @@ Run desktop GUI apps (GTK, Qt, SDL, anything that speaks Wayland) on the
 reMarkable Paper Pro and Paper Pro Move, in an
 [AppLoad](https://github.com/asivery/rm-appload) window.
 
+<img src="docs/firefox.png" width="400" alt="Firefox"> <img src="docs/featherpad.png" width="400" alt="FeatherPad, a Qt text editor">
+<img src="docs/calculator.png" width="400" alt="GNOME Calculator"> <img src="docs/launcher.png" width="400" alt="The GUI apps launcher">
+
+*Firefox, FeatherPad, GNOME Calculator and the launcher, on a Paper Pro.*
+
 ## Features
 
 - **One app at a time**, maximised, with its dialogs and menus on screen
@@ -81,16 +86,11 @@ programs.remarkable-wayland.apps.featherpad = {
 };
 ```
 
-### Options
+### From a terminal
 
-```
-remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
-```
-
-- `-s`: the scale, 2 by default (1 to 4).
-- `-r`: how the screen refreshes: `auto` (the default), or one of AppLoad's
-  modes for everything: `ui`, `content`, `fast`, `animate`, `ufast`.
-- `-v`: verbose logs.
+[reTerm](https://github.com/cyprienruffino/reTerm) can run GUI apps from
+its shell: type `featherpad`, and the app takes reTerm's window until it
+quits. Its README says how to set it up.
 
 ## Building
 
