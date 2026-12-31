@@ -149,8 +149,13 @@ in
           };
         });
     }
-    (lib.optionalAttrs (options.programs ? reterm) {
-      programs.reterm.settings.wayland = lib.mkIf cfg.reterm (lib.getExe cfg.package);
-    })
+    # reTerm's setting is the compositor's path in the profile, not in the
+    # store: a generated file mustn't name a content-addressed path (reNix
+    # builds the compositor so), which evaluating it would need to know
+    (lib.optionalAttrs (options.programs ? reterm) (lib.mkIf cfg.reterm {
+      home.packages = [ cfg.package ];
+      programs.reterm.settings.wayland =
+        "${config.home.profileDirectory}/bin/${cfg.package.meta.mainProgram or "remarkable-wayland"}";
+    }))
   ]);
 }
