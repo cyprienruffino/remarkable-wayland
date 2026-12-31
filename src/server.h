@@ -67,6 +67,14 @@ struct rw_server {
 	pid_t child;
 	int exit_code;
 
+	// On a socket given (-L, by a terminal): no app of its own, the
+	// compositor exits once no client is left
+	bool session;
+	bool grab_keyboards; // the terminal mustn't get the keys meanwhile
+	int clients;
+	struct wl_listener client_created;
+	struct wl_event_source *idle_timer;
+
 	struct wl_listener new_output;
 	struct wl_listener output_frame;
 	struct wl_listener new_xdg_toplevel;

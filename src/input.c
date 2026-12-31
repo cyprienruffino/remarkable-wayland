@@ -522,6 +522,10 @@ static void try_add_keyboard(struct rw_server *server, const char *path) {
 		close(fd);
 		return;
 	}
+	// Started from a terminal: its keys are the app's alone
+	if (server->grab_keyboards && ioctl(fd, EVIOCGRAB, 1) < 0) {
+		wlr_log_errno(WLR_ERROR, "Can't grab %s", path);
+	}
 	struct rw_keyboard_device *dev = calloc(1, sizeof(*dev));
 	dev->server = server;
 	dev->fd = fd;

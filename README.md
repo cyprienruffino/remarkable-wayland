@@ -7,9 +7,13 @@ e-ink screen, with AppLoad's title bar still there.
 
 ```
 remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
+remarkable-wayland [-s scale] [-r refresh] [-v] -L fd
 ```
 
-The compositor starts the app, and exits when the app does.
+The compositor starts the app, and exits when the app does. With `-L`, it
+serves the clients of a listening socket it was given instead, and exits
+once the last one is gone: that's how a terminal runs the GUI apps started
+in its shell (see reTerm below).
 
 ## How it works
 
@@ -81,11 +85,31 @@ Each app takes `name`, `command`, and optionally `icon` (a PNG), `scale`,
 `refresh`, `rotation` (true), `keyboard` (AppLoad's, true) and
 `environment`.
 
+The module also adds a launcher to AppLoad, "GUI apps" (`launcher.enable`,
+`launcher.name`): it lists the GUI apps installed (their `.desktop` files,
+from `home.packages` or `nix profile install`), and the app tapped takes
+its place, so only the app is in memory.
+
+## In reTerm
+
+With [reTerm](https://github.com/cyprienruffino/reTerm)'s module too, GUI
+apps started in reTerm's shell run in the compositor (`reterm`, true): reTerm
+listens on a Wayland socket, and the first app to connect starts the
+compositor on it, in reTerm's window. The app takes the window until the
+last app quits; then reTerm is back, with the shell where it was. The keys
+are the app's meanwhile.
+
+```
+$ nix profile install nixpkgs#featherpad
+$ featherpad
+```
+
 ## Building
 
-With Nix, `nix build` here, or `package.nix` with `callPackage`. It needs
-wlroots 0.19, wayland, wayland-protocols, xkbcommon, pixman and libdrm
-(headers only). Otherwise:
+With Nix, `nix build` here, or `package.nix` with `callPackage`
+(`launcher/package.nix` for the launcher). The compositor needs wlroots
+0.19, wayland, wayland-protocols, xkbcommon, pixman and libdrm (headers
+only), the launcher GTK 4. Otherwise, in each folder:
 
 ```
 meson setup build

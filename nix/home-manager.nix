@@ -10,11 +10,14 @@
 #   };
 #
 # Each app becomes an AppLoad app, ~/xovi/exthome/appload/<attribute name>,
-# which runs it in remarkable-wayland. reNix builds the compositor (packages:
-# the flake's renixPackages); the apps come from nixpkgs.
+# which runs it in remarkable-wayland. So does the launcher (launcher.enable),
+# which lists the GUI apps installed, home.packages and the Nix profile's.
+# With reTerm's module, GUI apps started in reTerm's shell run in the
+# compositor too (reterm). reNix builds the compositor and the launcher
+# (packages: the flake's renixPackages); the apps come from nixpkgs.
 { packages }:
 
-{ config, lib, pkgs, ... }:
+{ config, lib, options, pkgs, ... }:
 
 let
   cfg = config.programs.remarkable-wayland;
@@ -101,10 +104,53 @@ in
       default = { };
       description = "GUI apps, each an AppLoad app, by the name of its folder";
     };
+    launcher = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Whether AppLoad lists the launcher: the GUI apps installed, to tap";
+      };
+      name = lib.mkOption {
+        type = lib.types.str;
+        default = "GUI apps";
+        description = "The launcher's name in AppLoad";
+      };
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = config.remarkable.packages.remarkable-wayland-launcher.package;
+        defaultText = lib.literalMD "reNix's build of launcher/package.nix";
+        description = "The launcher";
+      };
+    };
+    reterm = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Whether GUI apps started in reTerm's shell run in the compositor, in
+        reTerm's window until they quit (with reTerm's module)
+      '';
+    };
   };
 
-  config = lib.mkIf cfg.enable {
-    remarkable.packages = packages;
-    remarkable.appload.apps = lib.mapAttrs (id: a: { package = folder id a; }) cfg.apps;
-  };
+  config = lib.mkIf cfg.enable (lib.mkMerge [
+    {
+      remarkable.packages = packages;
+      remarkable.appload.apps = lib.mapAttrs (id: a: { package = folder id a; })
+        (cfg.apps // lib.optionalAttrs cfg.launcher.enable {
+          remarkable-wayland-launcher = {
+            inherit (cfg.launcher) name;
+            command = [ (lib.getExe cfg.launcher.package) ];
+            scale = 2;
+            refresh = "auto";
+            rotation = true;
+            keyboard = true;
+            environment = { };
+            icon = null;
+          };
+        });
+    }
+    (lib.optionalAttrs (options.programs ? reterm) {
+      programs.reterm.settings.wayland = lib.mkIf cfg.reterm (lib.getExe cfg.package);
+    })
+  ]);
 }

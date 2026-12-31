@@ -15,11 +15,14 @@
     {
       overlays.default = final: prev: {
         remarkable-wayland = final.callPackage ./package.nix { };
+        remarkable-wayland-launcher = final.callPackage ./launcher/package.nix { };
       };
 
-      # What reNix builds (remarkable.packages entries): the compositor
+      # What reNix builds (remarkable.packages entries): the compositor and
+      # the launcher
       renixPackages = {
         remarkable-wayland.recipe = ./package.nix;
+        remarkable-wayland-launcher.recipe = ./launcher/package.nix;
       };
 
       # programs.remarkable-wayland, for reNix's home-manager configurations:
@@ -29,11 +32,13 @@
       packages = forAllSystems (
         system:
         let
-          pkg = nixpkgs.legacyPackages.${system}.callPackage ./package.nix { };
+          pkgs = nixpkgs.legacyPackages.${system};
+          pkg = pkgs.callPackage ./package.nix { };
         in
         {
           # On a PC too, with tools/fake-appload.py standing in for AppLoad
           remarkable-wayland = pkg;
+          remarkable-wayland-launcher = pkgs.callPackage ./launcher/package.nix { };
           default = pkg;
         }
       );

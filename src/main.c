@@ -631,6 +631,49 @@ static int handle_qtfb(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
+// A session (-L): it ends once the last client is gone, after a moment,
+// should another follow (an app restarting, a script's next one)
+
+#define IDLE_EXIT_MS 1500
+#define FIRST_CLIENT_MS 10000 // the client that started it, at the latest
+
+struct rw_client {
+	struct rw_server *server;
+	struct wl_listener destroy;
+};
+
+static int handle_idle(void *data) {
+	struct rw_server *server = data;
+	if (server->clients == 0) {
+		wlr_log(WLR_INFO, "No client left");
+		wl_display_terminate(server->display);
+	}
+	return 0;
+}
+
+static void client_destroy(struct wl_listener *listener, void *data) {
+	struct rw_client *client = wl_container_of(listener, client, destroy);
+	struct rw_server *server = client->server;
+	wl_list_remove(&client->destroy.link);
+	free(client);
+	if (--server->clients == 0 && server->session) {
+		wl_event_source_timer_update(server->idle_timer, IDLE_EXIT_MS);
+	}
+}
+
+static void client_created(struct wl_listener *listener, void *data) {
+	struct rw_server *server = wl_container_of(listener, server, client_created);
+	struct wl_client *wl_client = data;
+	struct rw_client *client = calloc(1, sizeof(*client));
+	client->server = server;
+	client->destroy.notify = client_destroy;
+	wl_client_add_destroy_listener(wl_client, &client->destroy);
+	server->clients++;
+	if (server->session) {
+		wl_event_source_timer_update(server->idle_timer, 0);
+	}
+}
+
 // The app: started once the compositor is up; its end is the compositor's
 
 static int handle_sigchld(int signal, void *data) {
@@ -718,11 +761,14 @@ static void ensure_runtime_dir(void) {
 static void usage(const char *argv0) {
 	fprintf(stderr,
 		"Usage: %s [-s scale] [-r refresh] [-v] [--] app [args...]\n"
+		"       %s [-s scale] [-r refresh] [-v] -L fd\n"
 		"  A Wayland compositor in an AppLoad window, for the app given, which\n"
-		"  it starts and exits with.\n"
+		"  it starts and exits with; or, with -L, for the clients of the\n"
+		"  listening socket given (a terminal's), until none is left.\n"
 		"  -s: the output's scale, 1 to 4 (default 2)\n"
 		"  -r: the refresh mode: auto (default), ui, content, fast, animate, ufast\n"
-		"  -v: verbose\n", argv0);
+		"  -L: the socket, an open file descriptor; the keyboards are grabbed\n"
+		"  -v: verbose\n", argv0, argv0);
 }
 
 static bool parse_refresh(const char *name, int *mode) {
@@ -744,8 +790,14 @@ int main(int argc, char *argv[]) {
 	struct rw_server server = { .scale = 2, .inotify_fd = -1, .refresh_mode = -1 };
 	bool verbose = false;
 	int c;
-	while ((c = getopt(argc, argv, "+s:r:vh")) != -1) {
+	int listen_fd = -1;
+	while ((c = getopt(argc, argv, "+s:r:L:vh")) != -1) {
 		switch (c) {
+		case 'L':
+			listen_fd = atoi(optarg);
+			server.session = true;
+			server.grab_keyboards = true;
+			break;
 		case 'r':
 			if (!parse_refresh(optarg, &server.refresh_mode)) {
 				usage(argv[0]);
@@ -767,7 +819,7 @@ int main(int argc, char *argv[]) {
 			return c == 'h' ? 0 : 1;
 		}
 	}
-	if (optind >= argc) {
+	if (optind >= argc && !server.session) {
 		usage(argv[0]);
 		return 1;
 	}
@@ -840,10 +892,21 @@ int main(int argc, char *argv[]) {
 		&server.request_set_primary_selection);
 	input_init(&server);
 
-	const char *socket = wl_display_add_socket_auto(server.display);
-	if (socket == NULL) {
-		wlr_log(WLR_ERROR, "Can't create the Wayland socket");
-		return 1;
+	server.client_created.notify = client_created;
+	wl_display_add_client_created_listener(server.display, &server.client_created);
+	const char *socket = NULL;
+	if (server.session) {
+		if (wl_display_add_socket_fd(server.display, listen_fd) != 0) {
+			wlr_log(WLR_ERROR, "Can't listen on file descriptor %d", listen_fd);
+			return 1;
+		}
+		socket = getenv("WAYLAND_DISPLAY");
+	} else {
+		socket = wl_display_add_socket_auto(server.display);
+		if (socket == NULL) {
+			wlr_log(WLR_ERROR, "Can't create the Wayland socket");
+			return 1;
+		}
 	}
 	if (!wlr_backend_start(server.backend)) {
 		wlr_log(WLR_ERROR, "Can't start the backend");
@@ -861,8 +924,15 @@ int main(int argc, char *argv[]) {
 		handle_sigterm, &server);
 
 	// The app's environment: Wayland, and toolkits drawing without OpenGL
+	server.idle_timer = wl_event_loop_add_timer(server.loop, handle_idle, &server);
+	if (server.session) {
+		wl_event_source_timer_update(server.idle_timer, FIRST_CLIENT_MS);
+	}
+
 	clean_xochitl_env();
-	setenv("WAYLAND_DISPLAY", socket, 1);
+	if (socket != NULL) {
+		setenv("WAYLAND_DISPLAY", socket, 1);
+	}
 	unsetenv("DISPLAY");
 	set_default_env("GDK_BACKEND", "wayland");
 	set_default_env("GSK_RENDERER", "cairo");
@@ -870,9 +940,12 @@ int main(int argc, char *argv[]) {
 	set_default_env("SDL_VIDEODRIVER", "wayland");
 	set_default_env("MOZ_ENABLE_WAYLAND", "1");
 	set_default_env("LIBGL_ALWAYS_SOFTWARE", "1");
-	server.child = spawn(argv + optind);
+	if (optind < argc) {
+		server.child = spawn(argv + optind);
+	}
 	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.2g, rotation %d): %s",
-		socket, server.width, server.height, server.scale, server.fb.rotation, argv[optind]);
+		socket ? socket : "?", server.width, server.height, server.scale,
+		server.fb.rotation, optind < argc ? argv[optind] : "the socket's clients");
 
 	wl_display_run(server.display);
 
@@ -881,10 +954,13 @@ int main(int argc, char *argv[]) {
 	}
 	wl_event_source_remove(qtfb_source);
 	wl_event_source_remove(server.cleanup_timer);
+	wl_event_source_remove(server.idle_timer);
 	wl_event_source_remove(sigchld);
 	wl_event_source_remove(sigterm);
 	wl_event_source_remove(sigint);
+	server.session = false; // no idle timer for the clients destroyed now
 	wl_display_destroy_clients(server.display);
+	wl_list_remove(&server.client_created.link);
 	// wlroots wants every listener gone before it destroys what they listen to
 	wl_list_remove(&server.new_output.link);
 	if (server.output != NULL) {
