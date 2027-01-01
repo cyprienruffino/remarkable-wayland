@@ -33,7 +33,10 @@ remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
   AppLoad's modes for everything: `ui`, `content`, `fast`, `animate`,
   `ufast`. In `auto`, changes are refreshed as the UI is, until they keep
   coming for a while (scrolling, typing): those are refreshed fast, and once
-  they stop, the area is refreshed again cleanly.
+  they stop, the area is refreshed again cleanly. Changes that cover much of
+  the screen go fast from their second frame (a scroll animation, a page
+  sliding in): a large first frame waits 150 ms for a second one before
+  it's refreshed as the UI is.
 
 The compositor sets the usual variables to make toolkits use Wayland
 and software rendering (`GDK_BACKEND`, `QT_QPA_PLATFORM`, `SDL_VIDEODRIVER`,

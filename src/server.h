@@ -43,8 +43,13 @@ struct rw_server {
 	// each other quickly, then the area refreshed fast again, cleanly
 	int refresh_mode;
 	struct timespec last_update, burst_start;
+	int burst_frames; // frames in the current burst
+	long burst_area; // pixels they updated, overlaps counted again
 	pixman_region32_t fast_area;
 	struct wl_event_source *cleanup_timer;
+	// A large first frame, held back in case it starts an animation
+	pixman_region32_t held_area;
+	struct wl_event_source *hold_timer;
 
 	struct wl_list toplevels;
 

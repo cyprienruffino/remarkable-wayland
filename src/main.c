@@ -171,10 +171,17 @@ static void push_rect(struct rw_server *server, const uint8_t *data, uint32_t fo
 // Refresh modes, in auto: once updates have kept coming for a while
 // (scrolling, typing, animations), they're refreshed fast, and when they
 // stop, what was refreshed fast is refreshed again cleanly, as the UI is. A
-// tap's few frames stay in UI mode.
+// tap's few frames stay in UI mode. A burst that redraws much of the screen
+// (a scroll animation, a page sliding in) goes fast from its second frame:
+// each of its frames in UI mode would be a full, flashing refresh. Apps draw
+// slowly on the tablet's CPU, so their frames can be half a second apart.
+// A large frame that starts a burst waits a little for the next one: if it
+// comes, both are refreshed fast, otherwise it's refreshed as the UI is.
 
-#define BURST_GAP_MS 250 // updates closer than this are one burst
+#define BURST_GAP_MS 600 // updates closer than this are one burst
 #define BURST_FAST_MS 400 // a burst this long is refreshed fast from then on
+#define BURST_LARGE_DIV 4 // a burst updating a quarter of the screen is large
+#define HOLD_MS 150 // how long a large first frame waits for a second one
 #define CLEANUP_MS 600 // the clean refresh, this long after the last update
 
 static long ms_between(const struct timespec *a, const struct timespec *b) {
@@ -192,23 +199,54 @@ static void send_boxes(struct rw_server *server, const struct wlr_box *boxes, in
 	}
 }
 
-static int cleanup_refresh(void *data) {
-	struct rw_server *server = data;
+static void send_region(struct rw_server *server, pixman_region32_t *region) {
 	int n = 0;
-	const pixman_box32_t *rects = pixman_region32_rectangles(&server->fast_area, &n);
+	const pixman_box32_t *rects = pixman_region32_rectangles(region, &n);
 	if (n == 0) {
-		return 0;
+		return;
 	}
-	qtfb_set_refresh_mode(&server->fb, QTFB_REFRESH_UI);
 	struct wlr_box boxes[MAX_UPDATES];
 	for (int i = 0; i < n && i < MAX_UPDATES; i++) {
 		boxes[i] = (struct wlr_box){ rects[i].x1, rects[i].y1,
 			rects[i].x2 - rects[i].x1, rects[i].y2 - rects[i].y1 };
 	}
-	const pixman_box32_t *e = pixman_region32_extents(&server->fast_area);
+	const pixman_box32_t *e = pixman_region32_extents(region);
 	struct wlr_box all = { e->x1, e->y1, e->x2 - e->x1, e->y2 - e->y1 };
 	send_boxes(server, boxes, n, &all, n > MAX_UPDATES);
+}
+
+static void region_add_updates(pixman_region32_t *region, const struct updates *u) {
+	if (u->overflow) {
+		pixman_region32_union_rect(region, region,
+			u->all.x, u->all.y, u->all.width, u->all.height);
+		return;
+	}
+	for (int i = 0; i < u->count; i++) {
+		pixman_region32_union_rect(region, region,
+			u->boxes[i].x, u->boxes[i].y, u->boxes[i].width, u->boxes[i].height);
+	}
+}
+
+static int cleanup_refresh(void *data) {
+	struct rw_server *server = data;
+	if (!pixman_region32_not_empty(&server->fast_area)) {
+		return 0;
+	}
+	qtfb_set_refresh_mode(&server->fb, QTFB_REFRESH_UI);
+	send_region(server, &server->fast_area);
 	pixman_region32_clear(&server->fast_area);
+	return 0;
+}
+
+// No second frame came: the held one is refreshed as the UI is
+static int hold_expired(void *data) {
+	struct rw_server *server = data;
+	if (!pixman_region32_not_empty(&server->held_area)) {
+		return 0;
+	}
+	qtfb_set_refresh_mode(&server->fb, QTFB_REFRESH_UI);
+	send_region(server, &server->held_area);
+	pixman_region32_clear(&server->held_area);
 	return 0;
 }
 
@@ -222,21 +260,40 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 		if (server->last_update.tv_sec == 0 ||
 				ms_between(&server->last_update, &now) >= BURST_GAP_MS) {
 			server->burst_start = now;
+			server->burst_frames = 0;
+			server->burst_area = 0;
 		}
-		bool burst = ms_between(&server->burst_start, &now) >= BURST_FAST_MS;
-		server->last_update = now;
-		qtfb_set_refresh_mode(&server->fb, burst ? QTFB_REFRESH_FAST : QTFB_REFRESH_UI);
-		if (burst) {
-			if (u->overflow) {
-				pixman_region32_union_rect(&server->fast_area, &server->fast_area,
-					u->all.x, u->all.y, u->all.width, u->all.height);
-			} else {
-				for (int i = 0; i < u->count; i++) {
-					pixman_region32_union_rect(&server->fast_area, &server->fast_area,
-						u->boxes[i].x, u->boxes[i].y,
-						u->boxes[i].width, u->boxes[i].height);
-				}
+		server->burst_frames++;
+		if (u->overflow) {
+			server->burst_area += (long)u->all.width * u->all.height;
+		} else {
+			for (int i = 0; i < u->count; i++) {
+				server->burst_area += (long)u->boxes[i].width * u->boxes[i].height;
 			}
+		}
+		bool big = server->burst_area >=
+			(long)server->fb.width * server->fb.height / BURST_LARGE_DIV;
+		bool burst = (big && server->burst_frames >= 2) ||
+			ms_between(&server->burst_start, &now) >= BURST_FAST_MS;
+		server->last_update = now;
+		if (!burst && big && server->burst_frames == 1) {
+			region_add_updates(&server->held_area, u);
+			wl_event_source_timer_update(server->hold_timer, HOLD_MS);
+			return;
+		}
+		qtfb_set_refresh_mode(&server->fb, burst ? QTFB_REFRESH_FAST : QTFB_REFRESH_UI);
+		if (pixman_region32_not_empty(&server->held_area)) {
+			// The held frame, with this one
+			wl_event_source_timer_update(server->hold_timer, 0);
+			if (burst) {
+				pixman_region32_union(&server->fast_area, &server->fast_area,
+					&server->held_area);
+			}
+			send_region(server, &server->held_area);
+			pixman_region32_clear(&server->held_area);
+		}
+		if (burst) {
+			region_add_updates(&server->fast_area, u);
 		}
 		// An area refreshed in UI mode needs no second refresh, but one
 		// refreshed fast before it still does, after this one too
@@ -854,6 +911,7 @@ int main(int argc, char *argv[]) {
 	server.transform = transform_for(server.fb.rotation);
 	set_layout_size(&server);
 	pixman_region32_init(&server.fast_area);
+	pixman_region32_init(&server.held_area);
 	if (server.refresh_mode >= 0) {
 		qtfb_set_refresh_mode(&server.fb, server.refresh_mode);
 	}
@@ -937,6 +995,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	server.cleanup_timer = wl_event_loop_add_timer(server.loop, cleanup_refresh, &server);
+	server.hold_timer = wl_event_loop_add_timer(server.loop, hold_expired, &server);
 	struct wl_event_source *qtfb_source = wl_event_loop_add_fd(server.loop, server.fb.fd,
 		WL_EVENT_READABLE, handle_qtfb, &server);
 	struct wl_event_source *sigchld = wl_event_loop_add_signal(server.loop, SIGCHLD,
@@ -977,6 +1036,7 @@ int main(int argc, char *argv[]) {
 	}
 	wl_event_source_remove(qtfb_source);
 	wl_event_source_remove(server.cleanup_timer);
+	wl_event_source_remove(server.hold_timer);
 	wl_event_source_remove(server.idle_timer);
 	wl_event_source_remove(sigchld);
 	wl_event_source_remove(sigterm);
@@ -1002,5 +1062,6 @@ int main(int argc, char *argv[]) {
 	wl_display_destroy(server.display);
 	qtfb_close(&server.fb);
 	pixman_region32_fini(&server.fast_area);
+	pixman_region32_fini(&server.held_area);
 	return server.exit_code;
 }
