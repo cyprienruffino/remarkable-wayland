@@ -32,18 +32,24 @@ them is [Vellum](https://github.com/vellum-dev/vellum-cli):
 `vellum add appload`.
 
 Then, from a PC, with the tablet connected over USB (or use its Wi-Fi
-address instead of `10.11.99.1`):
+address instead of `10.11.99.1`), install the compositor:
 
 ```sh
-curl -L https://github.com/cyprienruffino/remarkable-wayland/releases/latest/download/remarkable-wayland-aarch64.tar.gz | ssh root@10.11.99.1 'tar -xzf - -C /home/root/xovi/exthome/appload/'
+curl -L https://github.com/cyprienruffino/remarkable-wayland/releases/latest/download/remarkable-wayland-aarch64.tar.gz | ssh root@10.11.99.1 'mkdir -p /home/root/.local/share && tar -xzf - -C /home/root/.local/share/'
 ```
 
-and tap **Reload** in AppLoad's menu: *GUI apps* appears. SSH asks for the
-tablet's password, shown in Settings, on the *Copyrights and licenses*
-page.
+and, for the *GUI apps* launcher, its AppLoad app:
 
-- **Update**: run the same command, with the app closed.
-- **Uninstall**: `ssh root@10.11.99.1 rm -r /home/root/xovi/exthome/appload/remarkable-wayland`.
+```sh
+curl -L https://github.com/cyprienruffino/remarkable-wayland/releases/latest/download/remarkable-wayland-launcher-aarch64.tar.gz | ssh root@10.11.99.1 'tar -xzf - -C /home/root/xovi/exthome/appload/'
+```
+
+then tap **Reload** in AppLoad's menu. SSH asks for the tablet's password,
+shown in Settings, on the *Copyrights and licenses* page. Each comes with
+its libraries: the compositor is in `/home/root/.local/share/remarkable-wayland`.
+
+- **Update**: run the same commands, with the apps closed.
+- **Uninstall**: `ssh root@10.11.99.1 rm -r /home/root/.local/share/remarkable-wayland /home/root/xovi/exthome/appload/remarkable-wayland-launcher`.
 
 ### With reNix
 
@@ -61,6 +67,25 @@ home.packages = [ pkgs.featherpad ];   # GUI apps, listed by the launcher
 Open *GUI apps* in AppLoad and tap an app. To quit, use the app's own Quit,
 or swipe down from the top of the screen and close the window.
 
+### Bring your own app
+
+Any Wayland app built for the tablet (aarch64 Linux) runs, with its
+libraries. The launcher lists the apps that have a `.desktop` file in
+`~/.local/share/applications` on the tablet, e.g. `myapp.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=My app
+Exec=/home/root/apps/myapp/bin/myapp
+Icon=/home/root/apps/myapp/icon.png
+```
+
+Apps installed with Nix (`nix profile install nixpkgs#featherpad`) are
+listed too. To make an app built with Nix self-contained, with its
+libraries in its folder, see `bundle-nix-app` in
+[reNix-devtools](https://github.com/cyprienruffino/reNix-devtools).
+
 ### An AppLoad entry for one app
 
 To give an app its own entry in AppLoad, make a folder for it under
@@ -69,8 +94,8 @@ To give an app its own entry in AppLoad, make a folder for it under
 ```json
 {
   "name": "FeatherPad",
-  "application": "/home/root/xovi/exthome/appload/remarkable-wayland/bin/remarkable-wayland",
-  "args": ["--", "featherpad"],
+  "application": "/home/root/.local/share/remarkable-wayland/bin/remarkable-wayland",
+  "args": ["--", "/home/root/apps/featherpad/bin/featherpad"],
   "qtfb": true,
   "supportsRotation": true,
   "supportsVirtualKeyboard": true

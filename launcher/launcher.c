@@ -39,6 +39,64 @@ static void add_profile_dirs(void) {
 	g_string_free(path, TRUE);
 }
 
+// Data shipped next to the launcher, in its release archive, which the
+// system doesn't have: GTK's settings schemas, icons, and a fontconfig
+// config for the system's fonts. The variables set for it are put back
+// before running an app, which brings its own.
+static const char *const bundle_vars[] = { "GSETTINGS_SCHEMA_DIR", "FONTCONFIG_FILE" };
+static char *saved_vars[G_N_ELEMENTS(bundle_vars)];
+static char *bundled_share;
+
+static void use_bundled_data(void) {
+	char *exe = g_file_read_link("/proc/self/exe", NULL);
+	if (exe == NULL) {
+		return;
+	}
+	char *dir = g_path_get_dirname(exe);
+	char *share = g_build_filename(dir, "..", "share", NULL);
+	char *schemas = g_build_filename(share, "glib-2.0", "schemas", NULL);
+	char *fonts = g_build_filename(dir, "..", "etc", "fonts", "fonts.conf", NULL);
+	if (g_file_test(fonts, G_FILE_TEST_EXISTS)) {
+		bundled_share = g_strdup_printf(":%s", share);
+		for (size_t i = 0; i < G_N_ELEMENTS(bundle_vars); i++) {
+			saved_vars[i] = g_strdup(g_getenv(bundle_vars[i]));
+		}
+		g_setenv("FONTCONFIG_FILE", fonts, TRUE);
+		if (g_file_test(schemas, G_FILE_TEST_IS_DIR)) {
+			g_setenv("GSETTINGS_SCHEMA_DIR", schemas, TRUE);
+		}
+		const char *data = g_getenv("XDG_DATA_DIRS");
+		char *more = g_strdup_printf("%s%s", data && *data ? data : "/usr/local/share:/usr/share", bundled_share);
+		g_setenv("XDG_DATA_DIRS", more, TRUE);
+		g_free(more);
+	}
+	g_free(exe);
+	g_free(dir);
+	g_free(share);
+	g_free(schemas);
+	g_free(fonts);
+}
+
+static void restore_vars(void) {
+	if (bundled_share == NULL) {
+		return;
+	}
+	for (size_t i = 0; i < G_N_ELEMENTS(bundle_vars); i++) {
+		if (saved_vars[i] != NULL) {
+			g_setenv(bundle_vars[i], saved_vars[i], TRUE);
+		} else {
+			g_unsetenv(bundle_vars[i]);
+		}
+	}
+	// The profiles' folders (add_profile_dirs) stay, the launcher's go
+	const char *data = g_getenv("XDG_DATA_DIRS");
+	if (data != NULL && g_str_has_suffix(data, bundled_share)) {
+		char *kept = g_strndup(data, strlen(data) - strlen(bundled_share));
+		g_setenv("XDG_DATA_DIRS", kept, TRUE);
+		g_free(kept);
+	}
+}
+
 // The command line, without the field codes (%f, %U...): no file is given
 static char **app_argv(GAppInfo *info) {
 	const char *exec = g_app_info_get_commandline(info);
@@ -74,6 +132,7 @@ static void row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
 	}
 	// The app takes the launcher's place: its Wayland connection closes
 	// (close-on-exec), and the app's opens
+	restore_vars();
 	execvp(argv[0], argv);
 	g_printerr("remarkable-wayland-launcher: can't run %s: %s\n", argv[0], g_strerror(errno));
 	g_strfreev(argv);
@@ -151,7 +210,7 @@ static void activate(GtkApplication *gtk_app, gpointer data) {
 	g_list_free_full(apps, g_object_unref);
 	if (count == 0) {
 		GtkWidget *empty = gtk_label_new(
-			"No GUI app is installed.\nInstall one with Nix, e.g. nix profile install nixpkgs#featherpad");
+			"No GUI app is installed.\nAdd an app's .desktop file to ~/.local/share/applications,\nor install one with Nix: nix profile install nixpkgs#featherpad");
 		gtk_label_set_justify(GTK_LABEL(empty), GTK_JUSTIFY_CENTER);
 		gtk_list_box_set_placeholder(GTK_LIST_BOX(list), empty);
 	}
@@ -165,6 +224,7 @@ static void activate(GtkApplication *gtk_app, gpointer data) {
 }
 
 int main(int argc, char *argv[]) {
+	use_bundled_data();
 	add_profile_dirs();
 	GtkApplication *app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
 	g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);

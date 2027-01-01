@@ -703,6 +703,28 @@ static void set_default_env(const char *name, const char *value) {
 	}
 }
 
+// The keyboard layouts shipped next to the compositor (share/X11/xkb, in
+// its release archive), for its own keyboards and its apps' toolkits: the
+// system has none
+static void use_bundled_xkb(void) {
+	char exe[4096];
+	ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+	if (n <= 0) {
+		return;
+	}
+	exe[n] = '\0';
+	char *slash = strrchr(exe, '/');
+	if (slash == NULL) {
+		return;
+	}
+	*slash = '\0';
+	char xkb[4200];
+	snprintf(xkb, sizeof(xkb), "%s/../share/X11/xkb", exe);
+	if (access(xkb, R_OK) == 0) {
+		set_default_env("XKB_CONFIG_ROOT", xkb);
+	}
+}
+
 static void unset_if(const char *name, const char *value) {
 	const char *current = getenv(name);
 	if (current != NULL && strcmp(current, value) == 0) {
@@ -824,6 +846,7 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 	wlr_log_init(verbose ? WLR_DEBUG : WLR_INFO, NULL);
+	use_bundled_xkb();
 
 	if (!qtfb_open(&server.fb)) {
 		return 1;
