@@ -114,6 +114,9 @@ fail:
 }
 
 void qtfb_update(struct qtfb *fb, int x, int y, int w, int h) {
+	if (fb->gone) {
+		return;
+	}
 	struct qtfb_client_message msg = { .type = QTFB_MESSAGE_UPDATE };
 	msg.update = (struct qtfb_update_contents){
 		.type = QTFB_UPDATE_PARTIAL, .x = x, .y = y, .w = w, .h = h,
@@ -124,7 +127,7 @@ void qtfb_update(struct qtfb *fb, int x, int y, int w, int h) {
 }
 
 void qtfb_set_refresh_mode(struct qtfb *fb, int mode) {
-	if (mode == fb->refresh_mode) {
+	if (fb->gone || mode == fb->refresh_mode) {
 		return;
 	}
 	struct qtfb_client_message msg = { .type = QTFB_MESSAGE_SET_REFRESH_MODE };

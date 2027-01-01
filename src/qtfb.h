@@ -132,6 +132,7 @@ struct qtfb {
 	int width, height;
 	int rotation; // AppLoad's, as it last said
 	int refresh_mode; // the mode AppLoad was last asked for, or -1
+	bool gone; // AppLoad closed the window: nothing more is sent
 };
 
 // Connects to AppLoad (QTFB_KEY in the environment) and maps the

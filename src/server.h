@@ -71,6 +71,12 @@ struct rw_server {
 
 	pid_t child;
 	int exit_code;
+	// Closing: the windows were asked to close, the app is given time to
+	// exit (to save its state) before it's stopped
+	bool closing;
+	int close_stage;
+	struct wl_event_source *close_timer;
+	struct wl_event_source *qtfb_source;
 
 	// On a socket given (-L, by a terminal): no app of its own, the
 	// compositor exits once no client is left

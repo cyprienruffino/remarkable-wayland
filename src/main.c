@@ -342,7 +342,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	if (wlr_scene_output_build_state(server->scene_output, &state, NULL)) {
-		if (state.committed & WLR_OUTPUT_STATE_BUFFER) {
+		if ((state.committed & WLR_OUTPUT_STATE_BUFFER) && !server->fb.gone) {
 			push_frame(server, state.buffer,
 				(state.committed & WLR_OUTPUT_STATE_DAMAGE) ? &state.damage : NULL);
 		}
@@ -660,13 +660,70 @@ static void request_set_primary_selection(struct wl_listener *listener, void *da
 	wlr_seat_set_primary_selection(server->seat, event->source, event->serial);
 }
 
+// Closing, when AppLoad closes the window (SIGTERM, and its socket hangs
+// up): the windows are asked to close, as a window manager's close button
+// does, so the app can save its state (Firefox its session). If it's still
+// there after a while, it gets SIGTERM, then SIGKILL.
+
+#define CLOSE_GRACE_MS 5000 // for the app to close its windows and exit
+#define CLOSE_TERM_MS 3000 // then after SIGTERM
+
+static int close_step(void *data) {
+	struct rw_server *server = data;
+	if (server->child <= 0) {
+		wl_display_terminate(server->display);
+		return 0;
+	}
+	if (server->close_stage == 0) {
+		wlr_log(WLR_INFO, "The app is still running: stopping it");
+		kill(-server->child, SIGTERM);
+		server->close_stage = 1;
+		wl_event_source_timer_update(server->close_timer, CLOSE_TERM_MS);
+	} else {
+		wlr_log(WLR_INFO, "The app didn't stop: killing it");
+		kill(-server->child, SIGKILL);
+		wl_display_terminate(server->display);
+	}
+	return 0;
+}
+
+static void begin_close(struct rw_server *server) {
+	if (server->closing) {
+		return;
+	}
+	server->closing = true;
+	struct rw_toplevel *toplevel;
+	int windows = 0;
+	wl_list_for_each(toplevel, &server->toplevels, link) {
+		wlr_xdg_toplevel_send_close(toplevel->xdg_toplevel);
+		windows++;
+	}
+	if (server->child <= 0 && windows == 0) {
+		wl_display_terminate(server->display);
+		return;
+	}
+	if (windows == 0) {
+		// Nothing to close: straight to SIGTERM
+		close_step(server);
+		return;
+	}
+	wlr_log(WLR_INFO, "Asking %d window%s to close", windows, windows > 1 ? "s" : "");
+	// In a session (no app of its own), it ends when the clients are gone,
+	// or at the latest here
+	wl_event_source_timer_update(server->close_timer, CLOSE_GRACE_MS);
+}
+
 // AppLoad: input, and its window closing
 
 static int handle_qtfb(int fd, uint32_t mask, void *data) {
 	struct rw_server *server = data;
 	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
 		wlr_log(WLR_INFO, "AppLoad closed the window");
-		wl_display_terminate(server->display);
+		// Nothing more comes from it, and nothing more goes to it
+		wl_event_source_remove(server->qtfb_source);
+		server->qtfb_source = NULL;
+		server->fb.gone = true;
+		begin_close(server);
 		return 0;
 	}
 	struct qtfb_server_message msg;
@@ -750,7 +807,12 @@ static int handle_sigchld(int signal, void *data) {
 
 static int handle_sigterm(int signal, void *data) {
 	struct rw_server *server = data;
-	wl_display_terminate(server->display);
+	if (server->closing) {
+		// Asked again: now
+		wl_display_terminate(server->display);
+		return 0;
+	}
+	begin_close(server);
 	return 0;
 }
 
@@ -996,7 +1058,8 @@ int main(int argc, char *argv[]) {
 
 	server.cleanup_timer = wl_event_loop_add_timer(server.loop, cleanup_refresh, &server);
 	server.hold_timer = wl_event_loop_add_timer(server.loop, hold_expired, &server);
-	struct wl_event_source *qtfb_source = wl_event_loop_add_fd(server.loop, server.fb.fd,
+	server.close_timer = wl_event_loop_add_timer(server.loop, close_step, &server);
+	server.qtfb_source = wl_event_loop_add_fd(server.loop, server.fb.fd,
 		WL_EVENT_READABLE, handle_qtfb, &server);
 	struct wl_event_source *sigchld = wl_event_loop_add_signal(server.loop, SIGCHLD,
 		handle_sigchld, &server);
@@ -1034,7 +1097,10 @@ int main(int argc, char *argv[]) {
 	if (server.child > 0) {
 		kill(-server.child, SIGTERM);
 	}
-	wl_event_source_remove(qtfb_source);
+	if (server.qtfb_source != NULL) {
+		wl_event_source_remove(server.qtfb_source);
+	}
+	wl_event_source_remove(server.close_timer);
 	wl_event_source_remove(server.cleanup_timer);
 	wl_event_source_remove(server.hold_timer);
 	wl_event_source_remove(server.idle_timer);
