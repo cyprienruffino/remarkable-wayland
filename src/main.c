@@ -36,6 +36,7 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
@@ -906,7 +907,7 @@ static void usage(const char *argv0) {
 		"  A Wayland compositor in an AppLoad window, for the app given, which\n"
 		"  it starts and exits with; or, with -L, for the clients of the\n"
 		"  listening socket given (a terminal's), until none is left.\n"
-		"  -s: the output's scale, 1 to 4 (default 2)\n"
+		"  -s: the output's scale, 1 to 4, fractional too (default 2)\n"
 		"  -r: the refresh mode: auto (default), ui, content, fast, animate, ufast\n"
 		"  -L: the socket, an open file descriptor; the keyboards are grabbed\n"
 		"  -v: verbose\n", argv0, argv0);
@@ -1000,6 +1001,9 @@ int main(int argc, char *argv[]) {
 	wlr_data_device_manager_create(server.display);
 	wlr_primary_selection_v1_device_manager_create(server.display);
 	wlr_viewporter_create(server.display);
+	// Apps that support it draw at a fractional scale (-s 1.75) themselves,
+	// sharp, instead of being scaled down from the next integer
+	wlr_fractional_scale_manager_v1_create(server.display, 1);
 	wlr_single_pixel_buffer_manager_v1_create(server.display);
 
 	server.output_layout = wlr_output_layout_create(server.display);

@@ -28,7 +28,11 @@ remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
   reports, as AppLoad does not pass keys on.
 - AppLoad's on-screen keyboard types too, as a US keyboard.
 - The output turns with the screen, when AppLoad says it rotated.
-- `-s` sets the scale (2 by default, 1 to 4).
+- `-s` sets the scale (2 by default, 1 to 4). Apps that support fractional
+  scaling (Firefox, GTK 4, Qt 6) draw sharply at a scale like 1.75; others
+  draw at the next whole scale and are scaled down, a little blurry. On the
+  Move, 1.75 gives apps 545 pixels of width instead of 477: Firefox needs
+  about 500.
 - `-r` sets how the screen refreshes: `auto` (the default), or one of
   AppLoad's modes for everything: `ui`, `content`, `fast`, `animate`,
   `ufast`. In `auto`, changes are refreshed as the UI is, until they keep
