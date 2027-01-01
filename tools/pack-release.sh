@@ -4,13 +4,27 @@
 # app, each with its libraries (bundle-nix-app, from reNix-devtools) and
 # the data it looks for next to itself.
 #
-#   tools/pack-release.sh COMPOSITOR LAUNCHER OUTDIR [SUFFIX]
+#   tools/pack-release.sh COMPOSITOR LAUNCHER OUTDIR
 #
 # COMPOSITOR and LAUNCHER: the packages' store paths. Writes
-# remarkable-wayland-SUFFIX.tar.gz and remarkable-wayland-launcher-SUFFIX.tar.gz
-# (SUFFIX: aarch64 by default).
+# remarkable-wayland-ARCH.tar.gz and remarkable-wayland-launcher-ARCH.tar.gz,
+# ARCH being the programs' architecture (aarch64 for the tablets).
 set -euo pipefail
-compositor=$1 launcher=$2 out=$3 suffix=${4:-aarch64}
+compositor=$1 launcher=$2 out=$3
+
+# The architecture, from the ELF header's machine field
+arch_of() {
+    case "$(od -An -tx1 -j18 -N2 "$1" | tr -d ' \n')" in
+    b700) echo aarch64 ;;
+    3e00) echo x86_64 ;;
+    *) echo "pack-release: $1: unknown architecture" >&2; return 1 ;;
+    esac
+}
+suffix=$(arch_of "$compositor/bin/remarkable-wayland")
+if [ "$(arch_of "$launcher/bin/remarkable-wayland-launcher")" != "$suffix" ]; then
+    echo "pack-release: the compositor and the launcher are for different architectures" >&2
+    exit 1
+fi
 compositor_prefix=/home/root/.local/share/remarkable-wayland
 launcher_prefix=/home/root/xovi/exthome/appload/remarkable-wayland-launcher
 
