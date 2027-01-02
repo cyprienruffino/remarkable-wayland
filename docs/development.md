@@ -63,10 +63,17 @@ meson setup build
 ninja -C build
 ```
 
-`tools/fake-appload.py` stands in for AppLoad on a PC: it serves a Paper
-Pro framebuffer, logs the refreshed rectangles, saves the screen as an image,
-and sends the taps, keys and rotations typed on its input.
+To try it on a PC, [reNix-devtools](https://github.com/cyprienruffino/reNix-devtools)'
+`qtfb-run` stands in for AppLoad: it gives the compositor a Paper Pro's
+framebuffer, prints the refreshed rectangles, takes screenshots, and sends the
+taps, keys and rotations typed on its input:
 
+```
+qtfb-run --screenshot screen.png build/remarkable-wayland gtk4-widget-factory
+```
+
+`tools/typing-test.sh` uses it to type in Firefox, and adds up what was
+refreshed in each mode.
 
 ## Serving a socket
 
