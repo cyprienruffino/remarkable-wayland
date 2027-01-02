@@ -435,11 +435,12 @@ static void keyboard_language(const char *path, char *language, size_t size) {
 	language[strcspn(language, "\n")] = '\0';
 }
 
-static void set_keymap(struct rw_server *server, const char *layout) {
+static void set_keymap(struct rw_server *server) {
 	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	struct xkb_rule_names names = { .layout = getenv("XKB_DEFAULT_LAYOUT") };
 	if (names.layout == NULL || names.layout[0] == '\0') {
-		names.layout = layout;
+		names.layout = server->settings.layout[0] != '\0' ? server->settings.layout
+			: server->reported_layout;
 	}
 	struct xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names,
 		XKB_KEYMAP_COMPILE_NO_FLAGS);
@@ -454,6 +455,10 @@ static void set_keymap(struct rw_server *server, const char *layout) {
 		wlr_log(WLR_INFO, "Keyboard layout: %s", names.layout);
 	}
 	xkb_context_unref(context);
+}
+
+void input_update_layout(struct rw_server *server) {
+	set_keymap(server);
 }
 
 static void remove_keyboard(struct rw_keyboard_device *dev) {
@@ -549,11 +554,11 @@ static void try_add_keyboard(struct rw_server *server, const char *path) {
 	dev->server = server;
 	dev->fd = fd;
 	snprintf(dev->path, sizeof(dev->path), "%s", path);
-	char language[16], layout[16];
+	char language[16];
 	keyboard_language(path, language, sizeof(language));
 	dev->iso = language[0] != '\0' && strcmp(language, "US") != 0;
-	layout_for_language(language, layout, sizeof(layout));
-	set_keymap(server, layout);
+	layout_for_language(language, server->reported_layout, sizeof(server->reported_layout));
+	set_keymap(server);
 	dev->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
 		handle_keyboard_fd, dev);
 	wl_list_insert(&server->keyboard_devices, &dev->link);
@@ -613,7 +618,8 @@ void input_init(struct rw_server *server) {
 	static const struct wlr_keyboard_impl impl = { .name = "remarkable-wayland-appload-keyboard" };
 	wlr_keyboard_init(&server->keyboard, &impl, "keyboard");
 	wlr_keyboard_set_repeat_info(&server->keyboard, 25, 600);
-	set_keymap(server, "us");
+	snprintf(server->reported_layout, sizeof(server->reported_layout), "us");
+	set_keymap(server);
 	server->keyboard_key.notify = keyboard_handle_key;
 	wl_signal_add(&server->keyboard.events.key, &server->keyboard_key);
 	server->keyboard_modifiers.notify = keyboard_handle_modifiers;

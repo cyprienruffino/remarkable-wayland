@@ -11,6 +11,33 @@ remarkable-wayland-appload [-s scale] [-r refresh] [-v] [--] app [args...]
   modes for everything: `ui`, `content`, `fast`, `animate`, `ufast`.
 - `-v`: verbose logs.
 
+## Settings
+
+The launcher's settings page writes
+`~/.config/remarkable-wayland-appload/settings.ini` (or under
+`$XDG_CONFIG_HOME`). The compositor reads it when it starts and whenever it
+changes, so a change applies to the app on screen. `-s`, `-r` and the
+`XKB_DEFAULT_LAYOUT` variable win over it.
+
+```ini
+[settings]
+scale=1.5
+refresh=auto
+cleanup-delay=1000
+typing-cleanup-delay=2000
+keyboard-layout=fr
+```
+
+- `scale`: `auto`, or as `-s`.
+- `refresh`: as `-r`.
+- `cleanup-delay`, `typing-cleanup-delay`: in `auto`, the time before the
+  clean refresh, in milliseconds (100 to 60000), after the last change and
+  after the last letter typed.
+- `keyboard-layout`: `auto`, or an XKB layout, for attached keyboards. The
+  on-screen keyboard is always `us`.
+
+A key left out has its default, and a value that isn't valid is ignored.
+
 ## How it works
 
 - wlroots composites the app's windows in software (pixman) on a headless
@@ -41,7 +68,7 @@ remarkable-wayland-appload [-s scale] [-r refresh] [-v] [--] app [args...]
   the screen go fast from their second frame (a scroll animation, a page
   sliding in): a large first frame waits 150 ms for a second one before
   it's refreshed as the UI is. What changes within 1.5 s of typing a letter
-  is refreshed fast at once, and cleanly 2 s after the last letter.
+  is refreshed fast at once, and cleanly 2 s after the last letter (by default).
   Updates as small as a blinking cursor are sent in the mode there is, and
   start nothing. What flashes is a large area refreshed as the UI is; small
   ones and changes of mode don't.

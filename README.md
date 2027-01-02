@@ -67,6 +67,18 @@ home.packages = [ pkgs.featherpad ];   # GUI apps, listed by the launcher
 Open *GUI apps* in AppLoad and tap an app. To quit, use the app's own Quit,
 or swipe down from the top of the screen and close the window.
 
+### Settings
+
+*Settings*, in the launcher, changes how every app is shown, at once:
+
+- **Size**: how large apps draw.
+- **Screen refresh**: automatic (fast while things move, then clean), or one
+  of AppLoad's modes for everything.
+- **Clean refresh after moving, after typing**: how long the automatic
+  refresh waits before it cleans the screen up. Longer flashes less often,
+  but leaves traces meanwhile.
+- **Keyboard layout**: for the Type Folio, if it isn't the one it reports.
+
 ### Bring your own app
 
 Any Wayland app built for the tablet (aarch64 Linux) runs, with its

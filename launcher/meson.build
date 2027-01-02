@@ -10,7 +10,7 @@ add_project_arguments('-Wno-unused-parameter', language: 'c')
 
 executable(
 	'remarkable-wayland-appload-launcher',
-	'launcher.c',
+	['launcher.c', 'settings.c'],
 	dependencies: [dependency('gtk4'), dependency('gio-unix-2.0')],
 	install: true,
 )

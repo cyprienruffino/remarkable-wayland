@@ -40,7 +40,7 @@ endforeach
 
 executable(
 	'remarkable-wayland-appload',
-	['src/main.c', 'src/input.c', 'src/qtfb.c', protocol_headers],
+	['src/main.c', 'src/input.c', 'src/qtfb.c', 'src/settings.c', protocol_headers],
 	dependencies: [wlroots, wayland_server, xkbcommon, pixman, libdrm, rt],
 	install: true,
 )

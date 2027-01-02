@@ -10,6 +10,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "settings.h"
+
 // The Nix profile's applications and binaries, which AppLoad's environment
 // doesn't know about
 static void add_profile_dirs(void) {
@@ -190,9 +192,19 @@ static GtkWidget *app_row(GAppInfo *info) {
 	return row;
 }
 
+static void show_apps(GtkButton *button, gpointer stack) {
+	gtk_stack_set_visible_child_name(GTK_STACK(stack), "apps");
+}
+
+static void show_settings(GtkButton *button, gpointer stack) {
+	gtk_stack_set_visible_child_name(GTK_STACK(stack), "settings");
+}
+
 static void activate(GtkApplication *gtk_app, gpointer data) {
 	GtkWidget *window = gtk_application_window_new(gtk_app);
 	gtk_window_set_title(GTK_WINDOW(window), "Apps");
+	// AppLoad has a title bar already
+	gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
 
 	GtkWidget *list = gtk_list_box_new();
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
@@ -219,7 +231,26 @@ static void activate(GtkApplication *gtk_app, gpointer data) {
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER,
 		GTK_POLICY_AUTOMATIC);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), list);
-	gtk_window_set_child(GTK_WINDOW(window), scrolled);
+	gtk_widget_set_vexpand(scrolled, TRUE);
+
+	GtkWidget *stack = gtk_stack_new(); // no transition: e-ink
+	GtkWidget *bar = gtk_center_box_new();
+	gtk_widget_add_css_class(bar, "toolbar");
+	GtkWidget *title = gtk_label_new("Apps");
+	gtk_widget_add_css_class(title, "title-3");
+	gtk_center_box_set_center_widget(GTK_CENTER_BOX(bar), title);
+	GtkWidget *button = gtk_button_new_with_label("Settings");
+	g_signal_connect(button, "clicked", G_CALLBACK(show_settings), stack);
+	gtk_center_box_set_end_widget(GTK_CENTER_BOX(bar), button);
+
+	GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_append(GTK_BOX(page), bar);
+	gtk_box_append(GTK_BOX(page), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+	gtk_box_append(GTK_BOX(page), scrolled);
+	gtk_stack_add_named(GTK_STACK(stack), page, "apps");
+	gtk_stack_add_named(GTK_STACK(stack), settings_page(G_CALLBACK(show_apps), stack),
+		"settings");
+	gtk_window_set_child(GTK_WINDOW(window), stack);
 	gtk_window_present(GTK_WINDOW(window));
 }
 

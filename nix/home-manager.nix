@@ -43,17 +43,19 @@ let
         type = lib.types.nullOr (lib.types.numbers.between 1 4);
         default = null;
         description = ''
-          The output's scale: how large the app draws. By default the
-          compositor's: 2, or 1.75 on the Paper Pro Move
+          The output's scale: how large the app draws. By default the one in
+          the launcher's settings, which is 2, or 1.75 on the Paper Pro Move,
+          unless changed
         '';
       };
       refresh = lib.mkOption {
-        type = lib.types.enum [ "auto" "ui" "content" "fast" "animate" "ufast" ];
-        default = "auto";
+        type = lib.types.nullOr (lib.types.enum [ "auto" "ui" "content" "fast" "animate" "ufast" ]);
+        default = null;
         description = ''
           How the screen refreshes: auto refreshes as the UI until changes
           keep coming (scrolling, typing), then fast, and cleanly again once
-          they stop. The others are AppLoad's modes, for everything.
+          they stop. The others are AppLoad's modes, for everything. By
+          default the one in the launcher's settings, auto unless changed.
         '';
       };
       rotation = lib.mkOption {
@@ -79,7 +81,8 @@ let
     inherit (a) name;
     application = lib.getExe cfg.package;
     args = lib.optionals (a.scale != null) [ "-s" (toString a.scale) ]
-      ++ [ "-r" a.refresh "--" ] ++ a.command;
+      ++ lib.optionals (a.refresh != null) [ "-r" a.refresh ]
+      ++ [ "--" ] ++ a.command;
     qtfb = true;
     supportsRotation = a.rotation;
     supportsVirtualKeyboard = a.keyboard;
@@ -145,7 +148,7 @@ in
             inherit (cfg.launcher) name;
             command = [ (lib.getExe cfg.launcher.package) ];
             scale = null;
-            refresh = "auto";
+            refresh = null;
             rotation = true;
             keyboard = true;
             environment = { };

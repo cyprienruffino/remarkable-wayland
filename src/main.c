@@ -187,9 +187,7 @@ static void push_rect(struct rw_server *server, const uint8_t *data, uint32_t fo
 #define BURST_FAST_MS 400 // a burst this long is refreshed fast from then on
 #define BURST_LARGE_DIV 4 // a burst updating a quarter of the screen is large
 #define HOLD_MS 150 // how long a large first frame waits for a second one
-#define CLEANUP_MS 1000 // the clean refresh, this long after the last update
 #define TYPING_MS 1500 // updates this long after a letter come from typing it
-#define TYPING_CLEANUP_MS 2000 // the clean refresh, this long after typing
 #define TINY_DIV 500 // an update this small a part of the screen: a cursor's
 
 static long ms_between(const struct timespec *a, const struct timespec *b) {
@@ -247,8 +245,9 @@ static bool is_typing(struct rw_server *server, const struct timespec *now, long
 }
 
 static void arm_cleanup(struct rw_server *server, const struct timespec *now) {
+	const struct rw_settings *s = &server->settings;
 	wl_event_source_timer_update(server->cleanup_timer,
-		is_typing(server, now, TYPING_CLEANUP_MS) ? TYPING_CLEANUP_MS : CLEANUP_MS);
+		is_typing(server, now, s->typing_cleanup_ms) ? s->typing_cleanup_ms : s->cleanup_ms);
 	server->cleanup_pending = true;
 }
 
@@ -390,11 +389,30 @@ static void push_frame(struct rw_server *server, struct wlr_buffer *buffer,
 	send_updates(server, &u);
 }
 
+// The next frame. wlroots passes on the buffer of a window that covers the
+// screen, rather than drawing it, but meant to be scaled: at a fractional
+// scale, it may be a pixel smaller than the screen, or larger by the next
+// integer scale. It's copied as it is, so it has to be the screen's size.
+static bool build_frame(struct rw_server *server, struct wlr_output_state *state) {
+	wlr_output_state_init(state);
+	if (!wlr_scene_output_build_state(server->scene_output, state, NULL)) {
+		return false;
+	}
+	if (!(state->committed & WLR_OUTPUT_STATE_BUFFER) ||
+			(state->buffer->width == server->fb.width &&
+			state->buffer->height == server->fb.height)) {
+		return true;
+	}
+	wlr_output_state_finish(state);
+	wlr_output_lock_attach_render(server->output, true); // from now on, drawn
+	wlr_output_state_init(state);
+	return wlr_scene_output_build_state(server->scene_output, state, NULL);
+}
+
 static void output_frame(struct wl_listener *listener, void *data) {
 	struct rw_server *server = wl_container_of(listener, server, output_frame);
 	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	if (wlr_scene_output_build_state(server->scene_output, &state, NULL)) {
+	if (build_frame(server, &state)) {
 		if ((state.committed & WLR_OUTPUT_STATE_BUFFER) && !server->fb.gone) {
 			push_frame(server, state.buffer,
 				(state.committed & WLR_OUTPUT_STATE_DAMAGE) ? &state.damage : NULL);
@@ -646,6 +664,66 @@ static void set_rotation(struct rw_server *server, int rotation) {
 		wlr_output_state_finish(&state);
 	}
 	arrange(server);
+}
+
+// The default scale: 2, except on narrow screens (the Paper Pro Move's is 954
+// pixels), where 1.75 leaves apps like Firefox the ~500 pixels they need
+static float default_scale(const struct qtfb *fb) {
+	int narrow = fb->width < fb->height ? fb->width : fb->height;
+	return narrow < 1200 ? 1.75f : 2.0f;
+}
+
+// Settings changed while running: they apply to what is on screen
+
+static void set_scale(struct rw_server *server, float scale) {
+	if (scale == server->scale) {
+		return;
+	}
+	server->scale = scale;
+	set_layout_size(server);
+	wlr_log(WLR_INFO, "Scale %.3g: %dx%d", scale, server->width, server->height);
+	if (server->output != NULL) {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		wlr_output_state_set_scale(&state, scale);
+		wlr_output_commit_state(server->output, &state);
+		wlr_output_state_finish(&state);
+	}
+	arrange(server);
+}
+
+static void set_refresh(struct rw_server *server, int mode) {
+	if (mode == server->refresh_mode) {
+		return;
+	}
+	// What auto still had to refresh, now: a fixed mode has no cleanup
+	wl_event_source_timer_update(server->hold_timer, 0);
+	wl_event_source_timer_update(server->cleanup_timer, 0);
+	hold_expired(server);
+	cleanup_refresh(server);
+	server->refresh_mode = mode;
+	qtfb_set_refresh_mode(&server->fb, mode >= 0 ? mode : QTFB_REFRESH_UI);
+}
+
+static int handle_settings(int fd, uint32_t mask, void *data) {
+	struct rw_server *server = data;
+	if (!settings_changed(fd)) {
+		return 0;
+	}
+	char layout[sizeof(server->settings.layout)];
+	memcpy(layout, server->settings.layout, sizeof(layout));
+	settings_read(&server->settings);
+	if (!server->fixed_refresh) {
+		set_refresh(server, server->settings.refresh_mode);
+	}
+	if (!server->fixed_scale) {
+		set_scale(server, server->settings.scale > 0 ? server->settings.scale
+			: default_scale(&server->fb));
+	}
+	if (strcmp(layout, server->settings.layout) != 0) {
+		input_update_layout(server);
+	}
+	return 0;
 }
 
 // Decorations: none, but apps that would draw their own (Qt's) are told
@@ -952,13 +1030,6 @@ static void ensure_runtime_dir(void) {
 	setenv("XDG_RUNTIME_DIR", path, 1);
 }
 
-// The default scale: 2, except on narrow screens (the Paper Pro Move's is 954
-// pixels), where 1.75 leaves apps like Firefox the ~500 pixels they need
-static float default_scale(const struct qtfb *fb) {
-	int narrow = fb->width < fb->height ? fb->width : fb->height;
-	return narrow < 1200 ? 1.75f : 2.0f;
-}
-
 static void usage(const char *argv0) {
 	fprintf(stderr,
 		"Usage: %s [-s scale] [-r refresh] [-v] [--] app [args...]\n"
@@ -970,26 +1041,14 @@ static void usage(const char *argv0) {
 		"      or 1.75 on a narrow screen like the Paper Pro Move's)\n"
 		"  -r: the refresh mode: auto (default), ui, content, fast, animate, ufast\n"
 		"  -L: the socket, an open file descriptor; the keyboards are grabbed\n"
-		"  -v: verbose\n", argv0, argv0);
-}
-
-static bool parse_refresh(const char *name, int *mode) {
-	static const struct { const char *name; int mode; } modes[] = {
-		{ "auto", -1 }, { "ui", QTFB_REFRESH_UI }, { "content", QTFB_REFRESH_CONTENT },
-		{ "fast", QTFB_REFRESH_FAST }, { "animate", QTFB_REFRESH_ANIMATE },
-		{ "ufast", QTFB_REFRESH_UFAST },
-	};
-	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
-		if (strcmp(name, modes[i].name) == 0) {
-			*mode = modes[i].mode;
-			return true;
-		}
-	}
-	return false;
+		"  -v: verbose\n"
+		"  Without -s or -r, the scale or the refresh mode is the one in\n"
+		"  ~/.config/remarkable-wayland-appload/settings.ini, if it's set there.\n",
+		argv0, argv0);
 }
 
 int main(int argc, char *argv[]) {
-	struct rw_server server = { .scale = 0, .inotify_fd = -1, .refresh_mode = -1 };
+	struct rw_server server = { .scale = 0, .inotify_fd = -1, .settings_fd = -1 };
 	bool verbose = false;
 	int c;
 	int listen_fd = -1;
@@ -1005,13 +1064,14 @@ int main(int argc, char *argv[]) {
 				usage(argv[0]);
 				return 1;
 			}
+			server.fixed_refresh = true;
 			break;
 		case 's':
-			server.scale = strtof(optarg, NULL);
-			if (server.scale < 1 || server.scale > 4) {
+			if (!parse_scale(optarg, &server.scale)) {
 				usage(argv[0]);
 				return 1;
 			}
+			server.fixed_scale = true;
 			break;
 		case 'v':
 			verbose = true;
@@ -1031,8 +1091,13 @@ int main(int argc, char *argv[]) {
 	if (!qtfb_open(&server.fb)) {
 		return 1;
 	}
-	if (server.scale == 0) {
-		server.scale = default_scale(&server.fb);
+	settings_read(&server.settings);
+	if (!server.fixed_scale) {
+		server.scale = server.settings.scale > 0 ? server.settings.scale
+			: default_scale(&server.fb);
+	}
+	if (!server.fixed_refresh) {
+		server.refresh_mode = server.settings.refresh_mode;
 	}
 	server.transform = transform_for(server.fb.rotation);
 	set_layout_size(&server);
@@ -1128,6 +1193,11 @@ int main(int argc, char *argv[]) {
 	server.close_timer = wl_event_loop_add_timer(server.loop, close_step, &server);
 	server.qtfb_source = wl_event_loop_add_fd(server.loop, server.fb.fd,
 		WL_EVENT_READABLE, handle_qtfb, &server);
+	server.settings_fd = settings_watch();
+	if (server.settings_fd >= 0) {
+		server.settings_source = wl_event_loop_add_fd(server.loop, server.settings_fd,
+			WL_EVENT_READABLE, handle_settings, &server);
+	}
 	struct wl_event_source *sigchld = wl_event_loop_add_signal(server.loop, SIGCHLD,
 		handle_sigchld, &server);
 	struct wl_event_source *sigterm = wl_event_loop_add_signal(server.loop, SIGTERM,
@@ -1166,6 +1236,10 @@ int main(int argc, char *argv[]) {
 	}
 	if (server.qtfb_source != NULL) {
 		wl_event_source_remove(server.qtfb_source);
+	}
+	if (server.settings_source != NULL) {
+		wl_event_source_remove(server.settings_source);
+		close(server.settings_fd);
 	}
 	wl_event_source_remove(server.close_timer);
 	wl_event_source_remove(server.cleanup_timer);

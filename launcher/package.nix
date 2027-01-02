@@ -19,6 +19,8 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ./meson.build
       ./launcher.c
+      ./settings.c
+      ./settings.h
     ];
   };
 
