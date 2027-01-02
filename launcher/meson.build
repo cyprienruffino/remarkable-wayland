@@ -1,7 +1,7 @@
 project(
 	'remarkable-wayland-launcher',
 	'c',
-	version: '0.1.1',
+	version: '0.1.2',
 	license: 'MIT',
 	default_options: ['c_std=c11', 'warning_level=2', 'werror=true'],
 )

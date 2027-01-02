@@ -1,7 +1,7 @@
 project(
 	'remarkable-wayland',
 	'c',
-	version: '0.1.1',
+	version: '0.1.2',
 	license: 'MIT',
 	meson_version: '>=0.60.0',
 	default_options: ['c_std=c11', 'warning_level=2', 'werror=true'],
