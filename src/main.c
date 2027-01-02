@@ -900,6 +900,13 @@ static void ensure_runtime_dir(void) {
 	setenv("XDG_RUNTIME_DIR", path, 1);
 }
 
+// The default scale: 2, except on narrow screens (the Paper Pro Move's is 954
+// pixels), where 1.75 leaves apps like Firefox the ~500 pixels they need
+static float default_scale(const struct qtfb *fb) {
+	int narrow = fb->width < fb->height ? fb->width : fb->height;
+	return narrow < 1200 ? 1.75f : 2.0f;
+}
+
 static void usage(const char *argv0) {
 	fprintf(stderr,
 		"Usage: %s [-s scale] [-r refresh] [-v] [--] app [args...]\n"
@@ -907,7 +914,8 @@ static void usage(const char *argv0) {
 		"  A Wayland compositor in an AppLoad window, for the app given, which\n"
 		"  it starts and exits with; or, with -L, for the clients of the\n"
 		"  listening socket given (a terminal's), until none is left.\n"
-		"  -s: the output's scale, 1 to 4, fractional too (default 2)\n"
+		"  -s: the output's scale, 1 to 4, fractional too (default 2,\n"
+		"      or 1.75 on a narrow screen like the Paper Pro Move's)\n"
 		"  -r: the refresh mode: auto (default), ui, content, fast, animate, ufast\n"
 		"  -L: the socket, an open file descriptor; the keyboards are grabbed\n"
 		"  -v: verbose\n", argv0, argv0);
@@ -929,7 +937,7 @@ static bool parse_refresh(const char *name, int *mode) {
 }
 
 int main(int argc, char *argv[]) {
-	struct rw_server server = { .scale = 2, .inotify_fd = -1, .refresh_mode = -1 };
+	struct rw_server server = { .scale = 0, .inotify_fd = -1, .refresh_mode = -1 };
 	bool verbose = false;
 	int c;
 	int listen_fd = -1;
@@ -970,6 +978,9 @@ int main(int argc, char *argv[]) {
 
 	if (!qtfb_open(&server.fb)) {
 		return 1;
+	}
+	if (server.scale == 0) {
+		server.scale = default_scale(&server.fb);
 	}
 	server.transform = transform_for(server.fb.rotation);
 	set_layout_size(&server);
@@ -1092,7 +1103,7 @@ int main(int argc, char *argv[]) {
 	if (optind < argc) {
 		server.child = spawn(argv + optind);
 	}
-	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.2g, rotation %d): %s",
+	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.3g, rotation %d): %s",
 		socket ? socket : "?", server.width, server.height, server.scale,
 		server.fb.rotation, optind < argc ? argv[optind] : "the socket's clients");
 

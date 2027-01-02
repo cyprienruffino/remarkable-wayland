@@ -40,9 +40,12 @@ let
         description = "The app's icon in AppLoad, a PNG; AppLoad's own without";
       };
       scale = lib.mkOption {
-        type = lib.types.numbers.between 1 4;
-        default = 2;
-        description = "The output's scale: how large the app draws";
+        type = lib.types.nullOr (lib.types.numbers.between 1 4);
+        default = null;
+        description = ''
+          The output's scale: how large the app draws. By default the
+          compositor's: 2, or 1.75 on the Paper Pro Move
+        '';
       };
       refresh = lib.mkOption {
         type = lib.types.enum [ "auto" "ui" "content" "fast" "animate" "ufast" ];
@@ -75,7 +78,8 @@ let
   manifest = a: {
     inherit (a) name;
     application = lib.getExe cfg.package;
-    args = [ "-s" (toString a.scale) "-r" a.refresh "--" ] ++ a.command;
+    args = lib.optionals (a.scale != null) [ "-s" (toString a.scale) ]
+      ++ [ "-r" a.refresh "--" ] ++ a.command;
     qtfb = true;
     supportsRotation = a.rotation;
     supportsVirtualKeyboard = a.keyboard;
@@ -140,7 +144,7 @@ in
           remarkable-wayland-launcher = {
             inherit (cfg.launcher) name;
             command = [ (lib.getExe cfg.launcher.package) ];
-            scale = 2;
+            scale = null;
             refresh = "auto";
             rotation = true;
             keyboard = true;
