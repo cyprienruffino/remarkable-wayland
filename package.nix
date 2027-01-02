@@ -1,6 +1,6 @@
-# remarkable-wayland, for callPackage. Cross-compiles like any nixpkgs
+# remarkable-wayland-appload, for callPackage. Cross-compiles like any nixpkgs
 # package: build tools in nativeBuildInputs, the tablet's libraries in
-# buildInputs. $out/bin/remarkable-wayland; its libraries are in the Nix
+# buildInputs. $out/bin/remarkable-wayland-appload; its libraries are in the Nix
 # store, so the tablet needs Nix, which reNix installs.
 {
   lib,
@@ -18,8 +18,8 @@
 }:
 
 stdenv.mkDerivation {
-  pname = "remarkable-wayland";
-  version = "0.1.2";
+  pname = "remarkable-wayland-appload";
+  version = "0.1.3";
 
   src = lib.fileset.toSource {
     root = ./.;
@@ -51,6 +51,6 @@ stdenv.mkDerivation {
     description = "A Wayland compositor in an AppLoad window, for the reMarkable Paper Pro family";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
-    mainProgram = "remarkable-wayland";
+    mainProgram = "remarkable-wayland-appload";
   };
 }

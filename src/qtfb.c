@@ -35,7 +35,7 @@ bool qtfb_open(struct qtfb *fb) {
 	*fb = (struct qtfb){ .fd = -1, .refresh_mode = QTFB_REFRESH_UI };
 	const char *key = getenv("QTFB_KEY");
 	if (key == NULL) {
-		wlr_log(WLR_ERROR, "QTFB_KEY isn't set: start remarkable-wayland from AppLoad");
+		wlr_log(WLR_ERROR, "QTFB_KEY isn't set: start remarkable-wayland-appload from AppLoad");
 		return false;
 	}
 	bool move = is_move();

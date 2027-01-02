@@ -1,7 +1,7 @@
 project(
-	'remarkable-wayland',
+	'remarkable-wayland-appload',
 	'c',
-	version: '0.1.2',
+	version: '0.1.3',
 	license: 'MIT',
 	meson_version: '>=0.60.0',
 	default_options: ['c_std=c11', 'warning_level=2', 'werror=true'],
@@ -39,7 +39,7 @@ foreach p : [
 endforeach
 
 executable(
-	'remarkable-wayland',
+	'remarkable-wayland-appload',
 	['src/main.c', 'src/input.c', 'src/qtfb.c', protocol_headers],
 	dependencies: [wlroots, wayland_server, xkbcommon, pixman, libdrm, rt],
 	install: true,

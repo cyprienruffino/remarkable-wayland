@@ -1,7 +1,7 @@
-# remarkable-wayland's home-manager module, for reNix
+# remarkable-wayland-appload's home-manager module, for reNix
 # (https://github.com/cyprienruffino/reNix), as the flake's homeModules.default:
 #
-#   programs.remarkable-wayland = {
+#   programs.remarkable-wayland-appload = {
 #     enable = true;
 #     apps.gtk-demo = {
 #       name = "GTK demo";
@@ -10,7 +10,7 @@
 #   };
 #
 # Each app becomes an AppLoad app, ~/xovi/exthome/appload/<attribute name>,
-# which runs it in remarkable-wayland. So does the launcher (launcher.enable),
+# which runs it in remarkable-wayland-appload. So does the launcher (launcher.enable),
 # which lists the GUI apps installed, home.packages and the Nix profile's.
 # With reTerm's module, GUI apps started in reTerm's shell run in the
 # compositor too (reterm). reNix builds the compositor and the launcher
@@ -20,7 +20,7 @@
 { config, lib, options, pkgs, ... }:
 
 let
-  cfg = config.programs.remarkable-wayland;
+  cfg = config.programs.remarkable-wayland-appload;
 
   app = lib.types.submodule ({ name, ... }: {
     options = {
@@ -95,11 +95,11 @@ let
   '';
 in
 {
-  options.programs.remarkable-wayland = {
-    enable = lib.mkEnableOption "remarkable-wayland, a Wayland compositor for GUI apps in AppLoad";
+  options.programs.remarkable-wayland-appload = {
+    enable = lib.mkEnableOption "remarkable-wayland-appload, a Wayland compositor for GUI apps in AppLoad";
     package = lib.mkOption {
       type = lib.types.package;
-      default = config.remarkable.packages.remarkable-wayland.package;
+      default = config.remarkable.packages.remarkable-wayland-appload.package;
       defaultText = lib.literalMD "reNix's build of package.nix";
       description = "The compositor";
     };
@@ -121,7 +121,7 @@ in
       };
       package = lib.mkOption {
         type = lib.types.package;
-        default = config.remarkable.packages.remarkable-wayland-launcher.package;
+        default = config.remarkable.packages.remarkable-wayland-appload-launcher.package;
         defaultText = lib.literalMD "reNix's build of launcher/package.nix";
         description = "The launcher";
       };
@@ -141,7 +141,7 @@ in
       remarkable.packages = packages;
       remarkable.appload.apps = lib.mapAttrs (id: a: { package = folder id a; })
         (cfg.apps // lib.optionalAttrs cfg.launcher.enable {
-          remarkable-wayland-launcher = {
+          remarkable-wayland-appload-launcher = {
             inherit (cfg.launcher) name;
             command = [ (lib.getExe cfg.launcher.package) ];
             scale = null;
@@ -159,7 +159,7 @@ in
     (lib.optionalAttrs (options.programs ? reterm) (lib.mkIf cfg.reterm {
       home.packages = [ cfg.package ];
       programs.reterm.settings.wayland =
-        "${config.home.profileDirectory}/bin/${cfg.package.meta.mainProgram or "remarkable-wayland"}";
+        "${config.home.profileDirectory}/bin/${cfg.package.meta.mainProgram or "remarkable-wayland-appload"}";
     }))
   ]);
 }

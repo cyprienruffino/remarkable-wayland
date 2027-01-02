@@ -1,9 +1,9 @@
-# Developing remarkable-wayland
+# Developing remarkable-wayland-appload
 
 ## Options
 
 ```
-remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
+remarkable-wayland-appload [-s scale] [-r refresh] [-v] [--] app [args...]
 ```
 
 - `-s`: the scale, 1 to 4. By default 2, or 1.75 on the Paper Pro Move.
@@ -69,7 +69,7 @@ framebuffer, prints the refreshed rectangles, takes screenshots, and sends the
 taps, keys and rotations typed on its input:
 
 ```
-qtfb-run --screenshot screen.png build/remarkable-wayland gtk4-widget-factory
+qtfb-run --screenshot screen.png build/remarkable-wayland-appload gtk4-widget-factory
 ```
 
 `tools/typing-test.sh` uses it to type in Firefox, and adds up what was
@@ -78,7 +78,7 @@ refreshed in each mode.
 ## Serving a socket
 
 ```
-remarkable-wayland [-s scale] [-r refresh] [-v] -L fd
+remarkable-wayland-appload [-s scale] [-r refresh] [-v] -L fd
 ```
 
 With `-L`, the compositor serves the clients of a listening socket it was

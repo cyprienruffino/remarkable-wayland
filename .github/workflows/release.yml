@@ -16,8 +16,8 @@ jobs:
     uses: cyprienruffino/reNix-devtools/.github/workflows/renix-release.yml@main
     with:
       kind: flake
-      url: github:cyprienruffino/remarkable-wayland
+      url: github:cyprienruffino/remarkable-wayland-appload
       tag: ${{ inputs.tag }}
-      pack: tools/pack-release.sh "$(out remarkable-wayland)" "$(out remarkable-wayland-launcher)" assets
+      pack: tools/pack-release.sh "$(out remarkable-wayland-appload)" "$(out remarkable-wayland-appload-launcher)" assets
     permissions:
       contents: write

@@ -1,4 +1,4 @@
-# remarkable-wayland
+# remarkable-wayland-appload
 
 Run desktop GUI apps (GTK, Qt, SDL, anything that speaks Wayland) on the
 reMarkable Paper Pro and Paper Pro Move, in an
@@ -35,30 +35,30 @@ Then, from a PC, with the tablet connected over USB (or use its Wi-Fi
 address instead of `10.11.99.1`), install the compositor:
 
 ```sh
-curl -L https://github.com/cyprienruffino/remarkable-wayland/releases/latest/download/remarkable-wayland-aarch64.tar.gz | ssh root@10.11.99.1 'mkdir -p /home/root/.local/share && tar -xzf - -C /home/root/.local/share/'
+curl -L https://github.com/cyprienruffino/remarkable-wayland-appload/releases/latest/download/remarkable-wayland-appload-aarch64.tar.gz | ssh root@10.11.99.1 'mkdir -p /home/root/.local/share && tar -xzf - -C /home/root/.local/share/'
 ```
 
 and, for the *GUI apps* launcher, its AppLoad app:
 
 ```sh
-curl -L https://github.com/cyprienruffino/remarkable-wayland/releases/latest/download/remarkable-wayland-launcher-aarch64.tar.gz | ssh root@10.11.99.1 'tar -xzf - -C /home/root/xovi/exthome/appload/'
+curl -L https://github.com/cyprienruffino/remarkable-wayland-appload/releases/latest/download/remarkable-wayland-appload-launcher-aarch64.tar.gz | ssh root@10.11.99.1 'tar -xzf - -C /home/root/xovi/exthome/appload/'
 ```
 
 then tap **Reload** in AppLoad's menu. SSH asks for the tablet's password,
 shown in Settings, on the *Copyrights and licenses* page. Each comes with
-its libraries: the compositor is in `/home/root/.local/share/remarkable-wayland`.
+its libraries: the compositor is in `/home/root/.local/share/remarkable-wayland-appload`.
 
 - **Update**: run the same commands, with the apps closed.
-- **Uninstall**: `ssh root@10.11.99.1 rm -r /home/root/.local/share/remarkable-wayland /home/root/xovi/exthome/appload/remarkable-wayland-launcher`.
+- **Uninstall**: `ssh root@10.11.99.1 rm -r /home/root/.local/share/remarkable-wayland-appload /home/root/xovi/exthome/appload/remarkable-wayland-appload-launcher`.
 
 ### With reNix
 
 If you use [reNix](https://github.com/cyprienruffino/reNix), add the flake
-to your configuration's inputs, `remarkable-wayland.homeModules.default` to
+to your configuration's inputs, `remarkable-wayland-appload.homeModules.default` to
 its modules, and:
 
 ```nix
-programs.remarkable-wayland.enable = true;
+programs.remarkable-wayland-appload.enable = true;
 home.packages = [ pkgs.featherpad ];   # GUI apps, listed by the launcher
 ```
 
@@ -94,7 +94,7 @@ To give an app its own entry in AppLoad, make a folder for it under
 ```json
 {
   "name": "FeatherPad",
-  "application": "/home/root/.local/share/remarkable-wayland/bin/remarkable-wayland",
+  "application": "/home/root/.local/share/remarkable-wayland-appload/bin/remarkable-wayland-appload",
   "args": ["--", "/home/root/apps/featherpad/bin/featherpad"],
   "qtfb": true,
   "supportsRotation": true,
@@ -105,7 +105,7 @@ To give an app its own entry in AppLoad, make a folder for it under
 With reNix, the module does it:
 
 ```nix
-programs.remarkable-wayland.apps.featherpad = {
+programs.remarkable-wayland-appload.apps.featherpad = {
   name = "FeatherPad";
   command = [ "${pkgs.featherpad}/bin/featherpad" ];
 };

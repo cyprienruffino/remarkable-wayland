@@ -1,5 +1,5 @@
 {
-  description = "remarkable-wayland: a Wayland compositor inside an AppLoad window, for GUI apps on the reMarkable Paper Pro family";
+  description = "remarkable-wayland-appload: a Wayland compositor inside an AppLoad window, for GUI apps on the reMarkable Paper Pro family";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
 
@@ -14,18 +14,18 @@
     in
     {
       overlays.default = final: prev: {
-        remarkable-wayland = final.callPackage ./package.nix { };
-        remarkable-wayland-launcher = final.callPackage ./launcher/package.nix { };
+        remarkable-wayland-appload = final.callPackage ./package.nix { };
+        remarkable-wayland-appload-launcher = final.callPackage ./launcher/package.nix { };
       };
 
       # What reNix builds (remarkable.packages entries): the compositor and
       # the launcher
       renixPackages = {
-        remarkable-wayland.recipe = ./package.nix;
-        remarkable-wayland-launcher.recipe = ./launcher/package.nix;
+        remarkable-wayland-appload.recipe = ./package.nix;
+        remarkable-wayland-appload-launcher.recipe = ./launcher/package.nix;
       };
 
-      # programs.remarkable-wayland, for reNix's home-manager configurations:
+      # programs.remarkable-wayland-appload, for reNix's home-manager configurations:
       # import it alongside reNix's modules
       homeModules.default = import ./nix/home-manager.nix { packages = self.renixPackages; };
 
@@ -37,8 +37,8 @@
         in
         {
           # On a PC too, with reNix-devtools' qtfb-run standing in for AppLoad
-          remarkable-wayland = pkg;
-          remarkable-wayland-launcher = pkgs.callPackage ./launcher/package.nix { };
+          remarkable-wayland-appload = pkg;
+          remarkable-wayland-appload-launcher = pkgs.callPackage ./launcher/package.nix { };
           default = pkg;
         }
       );

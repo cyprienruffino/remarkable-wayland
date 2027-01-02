@@ -1,4 +1,4 @@
-// remarkable-wayland-launcher: the GUI apps installed (their .desktop
+// remarkable-wayland-appload-launcher: the GUI apps installed (their .desktop
 // files, in the Nix profile too), as a list to tap. The app tapped
 // replaces the launcher, in the same process: the compositor, which runs
 // the launcher, then runs the app, and only it is in memory.
@@ -126,7 +126,7 @@ static void row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
 	GAppInfo *info = g_object_get_data(G_OBJECT(row), "app");
 	char **argv = app_argv(info);
 	if (argv == NULL || argv[0] == NULL) {
-		g_printerr("remarkable-wayland-launcher: no command for %s\n",
+		g_printerr("remarkable-wayland-appload-launcher: no command for %s\n",
 			g_app_info_get_name(info));
 		return;
 	}
@@ -134,7 +134,7 @@ static void row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
 	// (close-on-exec), and the app's opens
 	restore_vars();
 	execvp(argv[0], argv);
-	g_printerr("remarkable-wayland-launcher: can't run %s: %s\n", argv[0], g_strerror(errno));
+	g_printerr("remarkable-wayland-appload-launcher: can't run %s: %s\n", argv[0], g_strerror(errno));
 	g_strfreev(argv);
 }
 

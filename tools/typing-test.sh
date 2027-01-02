@@ -1,6 +1,6 @@
 #!/bin/sh
 # Types in Firefox's address bar, on a PC, and adds up what was refreshed:
-#   tools/typing-test.sh result/bin/remarkable-wayland
+#   tools/typing-test.sh result/bin/remarkable-wayland-appload
 # While typing, nothing large should be refreshed in UI mode (it would flash);
 # once it stops, one large UI refresh. Needs Firefox, and reNix-devtools'
 # qtfb-run and qtfb-summary. Takes about 25 s.

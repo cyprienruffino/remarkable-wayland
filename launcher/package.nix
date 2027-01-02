@@ -1,5 +1,5 @@
-# remarkable-wayland-launcher, for callPackage: the GUI apps installed, as a
-# list to tap, run in remarkable-wayland. A package of its own: the
+# remarkable-wayland-appload-launcher, for callPackage: the GUI apps installed, as a
+# list to tap, run in remarkable-wayland-appload. A package of its own: the
 # compositor needn't bring GTK.
 {
   lib,
@@ -11,8 +11,8 @@
 }:
 
 stdenv.mkDerivation {
-  pname = "remarkable-wayland-launcher";
-  version = "0.1.2";
+  pname = "remarkable-wayland-appload-launcher";
+  version = "0.1.3";
 
   src = lib.fileset.toSource {
     root = ./.;
@@ -31,9 +31,9 @@ stdenv.mkDerivation {
   buildInputs = [ gtk4 ];
 
   meta = {
-    description = "The GUI apps installed, as a list to tap, in remarkable-wayland";
+    description = "The GUI apps installed, as a list to tap, in remarkable-wayland-appload";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
-    mainProgram = "remarkable-wayland-launcher";
+    mainProgram = "remarkable-wayland-appload-launcher";
   };
 }

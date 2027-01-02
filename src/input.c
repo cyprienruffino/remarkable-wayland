@@ -610,7 +610,7 @@ void input_init(struct rw_server *server) {
 	}
 	wl_list_init(&server->keyboard_devices);
 
-	static const struct wlr_keyboard_impl impl = { .name = "remarkable-wayland-keyboard" };
+	static const struct wlr_keyboard_impl impl = { .name = "remarkable-wayland-appload-keyboard" };
 	wlr_keyboard_init(&server->keyboard, &impl, "keyboard");
 	wlr_keyboard_set_repeat_info(&server->keyboard, 25, 600);
 	set_keymap(server, "us");
@@ -620,7 +620,7 @@ void input_init(struct rw_server *server) {
 	wl_signal_add(&server->keyboard.events.modifiers, &server->keyboard_modifiers);
 	server->active_keyboard = &server->keyboard;
 
-	static const struct wlr_keyboard_impl vkb_impl = { .name = "remarkable-wayland-vkb" };
+	static const struct wlr_keyboard_impl vkb_impl = { .name = "remarkable-wayland-appload-vkb" };
 	wlr_keyboard_init(&server->vkb, &vkb_impl, "on-screen keyboard");
 	wlr_keyboard_set_repeat_info(&server->vkb, 25, 600);
 	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);

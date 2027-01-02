@@ -1,4 +1,4 @@
-// remarkable-wayland: a Wayland compositor inside an AppLoad window.
+// remarkable-wayland-appload: a Wayland compositor inside an AppLoad window.
 //
 // wlroots composites the app's windows in software (pixman) on a headless
 // output the size of the screen. Each frame, the changed rows are found by
@@ -929,7 +929,7 @@ static pid_t spawn(char **argv) {
 		sigprocmask(SIG_SETMASK, &set, NULL);
 		setsid();
 		execvp(argv[0], argv);
-		fprintf(stderr, "remarkable-wayland: can't run %s: %s\n", argv[0], strerror(errno));
+		fprintf(stderr, "remarkable-wayland-appload: can't run %s: %s\n", argv[0], strerror(errno));
 		_exit(127);
 	}
 	return pid;
@@ -947,7 +947,7 @@ static void ensure_runtime_dir(void) {
 		return;
 	}
 	char path[256];
-	snprintf(path, sizeof(path), "/tmp/remarkable-wayland-%d", getuid());
+	snprintf(path, sizeof(path), "/tmp/remarkable-wayland-appload-%d", getuid());
 	mkdir(path, 0700);
 	setenv("XDG_RUNTIME_DIR", path, 1);
 }
@@ -1155,7 +1155,7 @@ int main(int argc, char *argv[]) {
 	if (optind < argc) {
 		server.child = spawn(argv + optind);
 	}
-	wlr_log(WLR_INFO, "remarkable-wayland on %s (%dx%d at scale %.3g, rotation %d): %s",
+	wlr_log(WLR_INFO, "remarkable-wayland-appload on %s (%dx%d at scale %.3g, rotation %d): %s",
 		socket ? socket : "?", server.width, server.height, server.scale,
 		server.fb.rotation, optind < argc ? argv[optind] : "the socket's clients");
 
