@@ -12,7 +12,7 @@
 
 stdenv.mkDerivation {
   pname = "remarkable-wayland-launcher";
-  version = "0.1.0";
+  version = "0.1.1";
 
   src = lib.fileset.toSource {
     root = ./.;
