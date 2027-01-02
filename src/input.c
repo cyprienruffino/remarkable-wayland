@@ -225,10 +225,28 @@ static void use_keyboard(struct rw_server *server, struct wlr_keyboard *kb) {
 	wlr_seat_set_keyboard(server->seat, kb);
 }
 
+// For the refresh modes: whether a key pressed types (a character, or deletes
+// one). Shift and the like change nothing; shortcuts and other keys don't type
+static void note_key(struct rw_server *server, struct wlr_keyboard *kb,
+		const struct wlr_keyboard_key_event *event) {
+	uint32_t c = event->keycode;
+	if (event->state != WL_KEYBOARD_KEY_STATE_PRESSED || c == KEY_LEFTSHIFT ||
+			c == KEY_RIGHTSHIFT || c == KEY_CAPSLOCK || c == KEY_RIGHTALT) {
+		return;
+	}
+	bool shortcut = wlr_keyboard_get_modifiers(kb) &
+		(WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO);
+	bool types = (c >= KEY_1 && c <= KEY_BACKSPACE) || (c >= KEY_Q && c <= KEY_RIGHTBRACE) ||
+		(c >= KEY_A && c <= KEY_GRAVE) || (c >= KEY_BACKSLASH && c <= KEY_SLASH) ||
+		c == KEY_SPACE || c == KEY_102ND || c == KEY_DELETE;
+	refresh_key_pressed(server, types && !shortcut);
+}
+
 static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct rw_server *server = wl_container_of(listener, server, keyboard_key);
 	struct wlr_keyboard_key_event *event = data;
 	use_keyboard(server, &server->keyboard);
+	note_key(server, &server->keyboard, event);
 	wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
 }
 
@@ -242,6 +260,7 @@ static void vkb_handle_key(struct wl_listener *listener, void *data) {
 	struct rw_server *server = wl_container_of(listener, server, vkb_key);
 	struct wlr_keyboard_key_event *event = data;
 	use_keyboard(server, &server->vkb);
+	note_key(server, &server->vkb, event);
 	wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
 }
 

@@ -47,6 +47,8 @@ struct rw_server {
 	long burst_area; // pixels they updated, overlaps counted again
 	pixman_region32_t fast_area;
 	struct wl_event_source *cleanup_timer;
+	bool cleanup_pending;
+	struct timespec last_typed; // the last key that types, 0 for none
 	// A large first frame, held back in case it starts an animation
 	pixman_region32_t held_area;
 	struct wl_event_source *hold_timer;
@@ -108,3 +110,7 @@ void input_handle_qtfb(struct rw_server *server, const struct qtfb_input_content
 struct wlr_surface *surface_at(struct rw_server *server, double lx, double ly,
 	double *sx, double *sy);
 void focus_surface(struct rw_server *server, struct wlr_surface *surface);
+
+// A key that types was pressed (or one that ends typing: Return, arrows...):
+// what follows it is refreshed for typing (main.c)
+void refresh_key_pressed(struct rw_server *server, bool types);

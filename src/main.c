@@ -178,12 +178,19 @@ static void push_rect(struct rw_server *server, const uint8_t *data, uint32_t fo
 // slowly on the tablet's CPU, so their frames can be half a second apart.
 // A large frame that starts a burst waits a little for the next one: if it
 // comes, both are refreshed fast, otherwise it's refreshed as the UI is.
+// What typing changes is refreshed fast at once, however little or much it is
+// (a browser's suggestions, under its address bar, are redrawn with each
+// letter), and cleanly only once the typing has stopped for good: a pause
+// between two letters is often longer than the one that ends a burst.
 
 #define BURST_GAP_MS 600 // updates closer than this are one burst
 #define BURST_FAST_MS 400 // a burst this long is refreshed fast from then on
 #define BURST_LARGE_DIV 4 // a burst updating a quarter of the screen is large
 #define HOLD_MS 150 // how long a large first frame waits for a second one
 #define CLEANUP_MS 600 // the clean refresh, this long after the last update
+#define TYPING_MS 1500 // updates this long after a letter come from typing it
+#define TYPING_CLEANUP_MS 2000 // the clean refresh, this long after typing
+#define TINY_DIV 500 // an update this small a part of the screen: a cursor's
 
 static long ms_between(const struct timespec *a, const struct timespec *b) {
 	return (b->tv_sec - a->tv_sec) * 1000 + (b->tv_nsec - a->tv_nsec) / 1000000;
@@ -228,8 +235,31 @@ static void region_add_updates(pixman_region32_t *region, const struct updates *
 	}
 }
 
+static bool is_typing(struct rw_server *server, const struct timespec *now, long ms) {
+	return server->last_typed.tv_sec != 0 && ms_between(&server->last_typed, now) < ms;
+}
+
+static void arm_cleanup(struct rw_server *server, const struct timespec *now) {
+	wl_event_source_timer_update(server->cleanup_timer,
+		is_typing(server, now, TYPING_CLEANUP_MS) ? TYPING_CLEANUP_MS : CLEANUP_MS);
+	server->cleanup_pending = true;
+}
+
+void refresh_key_pressed(struct rw_server *server, bool types) {
+	if (!types) {
+		server->last_typed = (struct timespec){ 0 };
+		return;
+	}
+	clock_gettime(CLOCK_MONOTONIC, &server->last_typed);
+	// Not between this letter and what it changes
+	if (server->cleanup_pending) {
+		arm_cleanup(server, &server->last_typed);
+	}
+}
+
 static int cleanup_refresh(void *data) {
 	struct rw_server *server = data;
+	server->cleanup_pending = false;
 	if (!pixman_region32_not_empty(&server->fast_area)) {
 		return 0;
 	}
@@ -264,17 +294,19 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 			server->burst_frames = 0;
 			server->burst_area = 0;
 		}
-		server->burst_frames++;
+		long area = 0, screen = (long)server->fb.width * server->fb.height;
 		if (u->overflow) {
-			server->burst_area += (long)u->all.width * u->all.height;
+			area = (long)u->all.width * u->all.height;
 		} else {
 			for (int i = 0; i < u->count; i++) {
-				server->burst_area += (long)u->boxes[i].width * u->boxes[i].height;
+				area += (long)u->boxes[i].width * u->boxes[i].height;
 			}
 		}
-		bool big = server->burst_area >=
-			(long)server->fb.width * server->fb.height / BURST_LARGE_DIV;
-		bool burst = (big && server->burst_frames >= 2) ||
+		server->burst_frames++;
+		server->burst_area += area;
+		bool big = server->burst_area >= screen / BURST_LARGE_DIV;
+		bool burst = is_typing(server, &now, TYPING_MS) ||
+			(big && server->burst_frames >= 2) ||
 			ms_between(&server->burst_start, &now) >= BURST_FAST_MS;
 		server->last_update = now;
 		if (!burst && big && server->burst_frames == 1) {
@@ -297,9 +329,11 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 			region_add_updates(&server->fast_area, u);
 		}
 		// An area refreshed in UI mode needs no second refresh, but one
-		// refreshed fast before it still does, after this one too
-		if (pixman_region32_not_empty(&server->fast_area)) {
-			wl_event_source_timer_update(server->cleanup_timer, CLEANUP_MS);
+		// refreshed fast before it still does, after this one too. A
+		// blinking cursor doesn't put it off
+		if (pixman_region32_not_empty(&server->fast_area) &&
+				(!server->cleanup_pending || area >= screen / TINY_DIV)) {
+			arm_cleanup(server, &now);
 		}
 	}
 	send_boxes(server, u->boxes, u->count, &u->all, u->overflow);
