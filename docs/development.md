@@ -42,6 +42,9 @@ remarkable-wayland [-s scale] [-r refresh] [-v] [--] app [args...]
   sliding in): a large first frame waits 150 ms for a second one before
   it's refreshed as the UI is. What changes within 1.5 s of typing a letter
   is refreshed fast at once, and cleanly 2 s after the last letter.
+  Updates as small as a blinking cursor are sent in the mode there is, and
+  start nothing. What flashes is a large area refreshed as the UI is; small
+  ones and changes of mode don't.
 
 The compositor sets the usual variables to make toolkits use Wayland
 and software rendering (`GDK_BACKEND`, `QT_QPA_PLATFORM`, `SDL_VIDEODRIVER`,

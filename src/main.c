@@ -187,7 +187,7 @@ static void push_rect(struct rw_server *server, const uint8_t *data, uint32_t fo
 #define BURST_FAST_MS 400 // a burst this long is refreshed fast from then on
 #define BURST_LARGE_DIV 4 // a burst updating a quarter of the screen is large
 #define HOLD_MS 150 // how long a large first frame waits for a second one
-#define CLEANUP_MS 600 // the clean refresh, this long after the last update
+#define CLEANUP_MS 1000 // the clean refresh, this long after the last update
 #define TYPING_MS 1500 // updates this long after a letter come from typing it
 #define TYPING_CLEANUP_MS 2000 // the clean refresh, this long after typing
 #define TINY_DIV 500 // an update this small a part of the screen: a cursor's
@@ -220,7 +220,14 @@ static void send_region(struct rw_server *server, pixman_region32_t *region) {
 	}
 	const pixman_box32_t *e = pixman_region32_extents(region);
 	struct wlr_box all = { e->x1, e->y1, e->x2 - e->x1, e->y2 - e->y1 };
-	send_boxes(server, boxes, n, &all, n > MAX_UPDATES);
+	// Mostly one area, cut up by what was added to it: one refresh, rather
+	// than one for each piece
+	long area = 0;
+	for (int i = 0; i < n; i++) {
+		area += (long)(rects[i].x2 - rects[i].x1) * (rects[i].y2 - rects[i].y1);
+	}
+	send_boxes(server, boxes, n, &all,
+		n > MAX_UPDATES || area >= (long)all.width * all.height / 2);
 }
 
 static void region_add_updates(pixman_region32_t *region, const struct updates *u) {
@@ -288,12 +295,6 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 	if (server->refresh_mode < 0) {
 		struct timespec now;
 		clock_gettime(CLOCK_MONOTONIC, &now);
-		if (server->last_update.tv_sec == 0 ||
-				ms_between(&server->last_update, &now) >= BURST_GAP_MS) {
-			server->burst_start = now;
-			server->burst_frames = 0;
-			server->burst_area = 0;
-		}
 		long area = 0, screen = (long)server->fb.width * server->fb.height;
 		if (u->overflow) {
 			area = (long)u->all.width * u->all.height;
@@ -302,10 +303,29 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 				area += (long)u->boxes[i].width * u->boxes[i].height;
 			}
 		}
+		bool typing = is_typing(server, &now, TYPING_MS);
+		if (!typing && area < screen / TINY_DIV) {
+			// A blinking cursor: in the mode there is. Changing it
+			// would refresh much more than a cursor
+			if (server->fb.refresh_mode < 0) {
+				qtfb_set_refresh_mode(&server->fb, QTFB_REFRESH_UI);
+			}
+			if (server->cleanup_pending) {
+				region_add_updates(&server->fast_area, u);
+			}
+			send_boxes(server, u->boxes, u->count, &u->all, u->overflow);
+			return;
+		}
+		if (server->last_update.tv_sec == 0 ||
+				ms_between(&server->last_update, &now) >= BURST_GAP_MS) {
+			server->burst_start = now;
+			server->burst_frames = 0;
+			server->burst_area = 0;
+		}
 		server->burst_frames++;
 		server->burst_area += area;
 		bool big = server->burst_area >= screen / BURST_LARGE_DIV;
-		bool burst = is_typing(server, &now, TYPING_MS) ||
+		bool burst = typing ||
 			(big && server->burst_frames >= 2) ||
 			ms_between(&server->burst_start, &now) >= BURST_FAST_MS;
 		server->last_update = now;
@@ -329,10 +349,8 @@ static void send_updates(struct rw_server *server, const struct updates *u) {
 			region_add_updates(&server->fast_area, u);
 		}
 		// An area refreshed in UI mode needs no second refresh, but one
-		// refreshed fast before it still does, after this one too. A
-		// blinking cursor doesn't put it off
-		if (pixman_region32_not_empty(&server->fast_area) &&
-				(!server->cleanup_pending || area >= screen / TINY_DIV)) {
+		// refreshed fast before it still does, after this one too
+		if (pixman_region32_not_empty(&server->fast_area)) {
 			arm_cleanup(server, &now);
 		}
 	}
