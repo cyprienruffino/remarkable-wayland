@@ -36,7 +36,7 @@
           pkg = pkgs.callPackage ./package.nix { };
         in
         {
-          # On a PC too, with tools/fake-appload.py standing in for AppLoad
+          # On a PC too, with reNix-devtools' qtfb-run standing in for AppLoad
           remarkable-wayland = pkg;
           remarkable-wayland-launcher = pkgs.callPackage ./launcher/package.nix { };
           default = pkg;
